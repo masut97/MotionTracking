@@ -141,3 +141,66 @@ def test_full_queue_never_blocks_capture_and_reports_loss(tmp_path):
     assert result['queue_drops'] == 1
     assert result['finalized'] and not result['complete']
     assert result['frames'] == 2
+
+
+def test_start_collision_does_not_leave_a_new_manifest(tmp_path):
+    primary = tmp_path / 'same.csv'
+    existing = primary.with_suffix('.fiducials.csv')
+    existing.write_bytes(b'existing measurement')
+    with pytest.raises(FileExistsError):
+        FiducialSession(primary, 'new-session', 100., DEFS, {})
+    assert existing.read_bytes() == b'existing measurement'
+    assert not primary.with_suffix('.fiducials.json').exists()
+
+
+def test_thread_start_failure_releases_both_sidecars(tmp_path, monkeypatch):
+    def fail_start(self):
+        raise RuntimeError('injected startup failure')
+
+    monkeypatch.setattr(threading.Thread, 'start', fail_start)
+    with pytest.raises(RuntimeError, match='injected startup failure'):
+        FiducialSession(tmp_path / 'trial.csv', 'session', 100., DEFS, {})
+    assert not list(tmp_path.iterdir())
+
+
+def test_writer_exits_after_full_queue_stop_times_out(tmp_path, monkeypatch):
+    monkeypatch.setattr('atracsys_sync.fiducial_export.CLOSE_TIMEOUT_SECONDS', .01)
+    session = FiducialSession(tmp_path / 'trial.csv', 'session', 100., DEFS, {}, capacity=1)
+    entered, release = threading.Event(), threading.Event()
+    original = session.writer
+
+    class Paused:
+        def writerow(self, row):
+            entered.set()
+            assert release.wait(5)
+            original.writerow(row)
+
+    session.writer = Paused()
+    try:
+        session.offer(frame(counter=1))
+        assert entered.wait(2)
+        session.offer(frame(counter=2))
+        result = session.close()
+        assert not result['complete']
+        assert 'timeout' in result['error']
+        assert session.meta_stream.closed
+        assert session.thread.is_alive()
+    finally:
+        release.set()
+        session.thread.join(2)
+    assert not session.thread.is_alive()
+    assert session.stream.closed
+    assert result == session.close() == json.loads(session.manifest.read_text())
+    assert result['rows'] == 0
+
+
+def test_manifest_write_failure_still_closes_its_file(tmp_path, monkeypatch):
+    def fail_dump(*args, **kwargs):
+        raise OSError('injected disk failure')
+
+    session = FiducialSession(tmp_path / 'trial.csv', 'session', 100., DEFS, {})
+    monkeypatch.setattr('atracsys_sync.fiducial_export.json.dump', fail_dump)
+    with pytest.raises(OSError, match='injected disk failure'):
+        session.close()
+    assert session.meta_stream.closed
+    assert session.stream.closed

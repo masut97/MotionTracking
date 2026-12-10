@@ -199,12 +199,15 @@ class _RetrospectiveController(QObject):
         )
         return str(selected) if accepted else None
 
+    def busy(self):
+        return self.worker is not None
+
     def start(self, paths):
         free = getattr(self.window, 'free_analysis_controller', None)
         if free is not None and free.busy():
             QMessageBox.information(self.window, 'Analysis in progress', 'Finish the current marker assignment or analysis first.')
             return
-        if self.worker is not None and self.worker.isRunning():
+        if self.busy():
             QMessageBox.information(
                 self.window,
                 "Analysis in progress",
@@ -251,6 +254,8 @@ class _RetrospectiveController(QObject):
         QMessageBox.critical(self.window, "Analysis error", message)
 
     def _worker_finished(self):
+        self.worker.deleteLater()
+        self.worker = None
         self.select_button.setEnabled(True)
 
 
@@ -442,6 +447,12 @@ def organize_window(window, panel):
     footer_layout.setContentsMargins(10, 8, 10, 4)
     footer_layout.setSpacing(6)
     footer_layout.addLayout(marker_heading)
+    window.marker_settings_warning = QLabel(
+        'Marker tracking is disabled. Correct the marker settings file and restart Motion Tracking.',
+        marker_footer)
+    window.marker_settings_warning.setWordWrap(True)
+    window.marker_settings_warning.setStyleSheet('color: #ffbc70')
+    footer_layout.addWidget(window.marker_settings_warning)
     footer_layout.addWidget(window.marker_scroll)
     outer.addWidget(marker_footer)
     window.marker_status_footer = marker_footer

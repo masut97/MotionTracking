@@ -115,3 +115,38 @@ def test_missing_visibility_flag_is_invalid_input_not_proof_of_occlusion(rom,tmp
     data=rom.load_tracking(path,[299,301,302,311,314])
     assert not data.unseen_marker_events
     assert data.invalid_samples==10
+
+
+def test_rom_excludes_ambiguous_marker_samples_and_tolerates_truncated_tail(rom, tmp_path):
+    path = tmp_path / "test.csv"
+    write_long(rom, path)
+    with path.open("r", newline="") as stream:
+        rows = list(csv.reader(stream))
+    index = next(i for i, row in enumerate(rows) if row[:3] == ["50", "2.5", "311"])
+    duplicate = rows[index].copy()
+    duplicate[4] = "42"
+    rows.insert(index + 1, duplicate)
+    rows.append(["101"])
+    with path.open("w", newline="") as stream:
+        csv.writer(stream).writerows(rows)
+
+    data = rom.load_tracking(path, [299, 301, 302, 311, 314])
+
+    assert 2.5 not in data.times_s
+    assert 2.5 in data.received_times_s
+    assert not data.unseen_marker_events
+    assert data.incomplete_samples == 1
+    assert data.invalid_samples == 2
+
+
+def test_rom_does_not_combine_rows_with_same_counter_at_conflicting_times(rom, tmp_path):
+    path = tmp_path / "test.csv"
+    write_long(rom, path)
+    path.write_text(path.read_text().replace("50,2.5,311,", "50,7.5,311,"))
+
+    data = rom.load_tracking(path, [299, 301, 302, 311, 314])
+
+    assert 2.5 not in data.times_s
+    assert 2.5 in data.received_times_s
+    assert data.incomplete_samples == 1
+    assert data.invalid_samples == 1

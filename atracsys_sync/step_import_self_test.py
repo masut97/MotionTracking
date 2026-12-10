@@ -27,6 +27,7 @@ def fixture(fusion):
 
 def run(output,root,parent):
     from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox
     from atracsys_tracker import step_geometry as api
     from atracsys_tracker.ui.step_converter_dialog import StepConverterDialog
     output=Path(output);output.mkdir()
@@ -50,5 +51,26 @@ def run(output,root,parent):
         assert np.allclose(dialog._selected_points(),expected)
         dialog.close()
     assert snapshot()==before
+    # Reserve an ID with an inactive learned marker in an isolated project.
+    from .learned_geometry import LearnedLibrary
+    marker_store=LearnedLibrary(output/'project'/'geometries')
+    marker_id=1701
+    marker_store.add(marker_id,'Synthetic learned marker',api.geometry_payload(marker_id,expected))
+    marker_store.set_active(marker_id,False)
+    protected=marker_store.path(marker_id,False)
+    original=protected.read_bytes()
+    dialog=StepConverterDialog(marker_store.root.parent,parent=parent)
+    dialog.load_step(path)
+    dialog.geometry_id.setValue(marker_id)
+    warnings=[]
+    warn=QMessageBox.warning
+    try:
+        QMessageBox.warning=lambda _parent,_title,message:warnings.append(message)
+        dialog.project_save_button.click()
+    finally:
+        QMessageBox.warning=warn
+        dialog.close()
+    assert warnings and 'reserved by a learned marker' in warnings[-1]
+    assert not marker_store.path(marker_id).exists() and protected.read_bytes()==original
     return {'passed':True,'formats':['SolidWorks direction','Fusion direction'],
-            'geometry_files_unchanged':True,'hardware_used':False}
+            'geometry_files_unchanged':True,'learned_id_protected':True,'hardware_used':False}

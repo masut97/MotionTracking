@@ -74,12 +74,14 @@ def test_frame_counter_wrap_with_advancing_device_time_is_not_a_stall():
 
 
 def test_single_or_stale_sensor_value_cannot_release_start_gate():
-    report = dict(error='', samples=1, age_s=0.01)
+    report = dict(error='', samples=1, age_s=0.01, last_response_had_data=True)
     assert not sources_stable({'sensor': report})
     report.update(samples=30, age_s=2)
     assert not sources_stable({'sensor': report})
     report.update(age_s=0.01)
     assert sources_stable({'sensor': report})
+    report.update(last_response_had_data=False)
+    assert not sources_stable({'sensor': report})
     assert sources_stable({})
 
 

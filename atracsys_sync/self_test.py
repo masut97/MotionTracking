@@ -256,6 +256,36 @@ def _run(output):
         finally:
             controller.editing = False
             self.script_panel.start_recording = original_start
+        # Exercise a real Qt thread and a close event while historical analysis is active.
+        from . import layout as workspace_layout
+        from threading import Event
+        from PySide6.QtWidgets import QMessageBox
+        release_job = Event()
+        retrospective = self.retrospective_controller
+        original_run = workspace_layout._RetrospectiveWorker.run
+        original_information = QMessageBox.information
+        update_notice = []
+        try:
+            workspace_layout._RetrospectiveWorker.run = lambda _worker: release_job.wait(10)
+            QMessageBox.information = lambda *_args: update_notice.append(True)
+            retrospective.start([output/'synthetic_FE.csv'])
+            job = retrospective.worker
+            assert job is not None and retrospective.busy()
+            assert not retrospective.select_button.isEnabled()
+            assert not controller.available()
+            self.update_controller.start()
+            assert update_notice == [True] and self.update_controller.worker is None
+            close = QCloseEvent(); self.closeEvent(close)
+            assert not close.isAccepted(), 'Window closed during historical analysis'
+        finally:
+            release_job.set()
+            if retrospective.worker is not None:
+                assert retrospective.worker.wait(10000)
+            workspace_layout._RetrospectiveWorker.run = original_run
+            QMessageBox.information = original_information
+        QApplication.processEvents()
+        assert not retrospective.busy() and retrospective.select_button.isEnabled()
+        assert controller.available()
         assert not self.workspace_tabs.isAncestorOf(self.marker_scroll)
         assert self.marker_scroll.parentWidget() is self.marker_status_footer
 
@@ -565,6 +595,7 @@ def _run(output):
                   "toggling_peak_envelope_exports": True,
                   "toggling_short_sampling_gaps": True,
                   "free_profile_editor_save_and_activity_guards": True,
+                  "historical_analysis_thread_cleanup_and_activity_guards": True,
                   "zwick_start_stop_and_frozen_parameters": True,
                   "separate_start_stop_and_settings_tab": True,
                   "cancelled_preparation_not_reported_as_saved": True,

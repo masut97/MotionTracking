@@ -7,10 +7,13 @@ from .learned_geometry import LearnedLibrary
 def run(window, output):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QPushButton
+    from atracsys_tracker.geometry import GeometryLibrary
     from atracsys_tracker.ui.marker_card import MarkerCard
 
     learning = window.marker_learning
     previous_library, previous_reload = learning.library, learning.reload
+    previous_geometry_library = window.geometry_library
+    previous_config = window.config
     previous_frame = window._last_frame
     requests = []
     learning.library = LearnedLibrary(output)
@@ -75,13 +78,45 @@ def run(window, output):
             assert 'Restored 1' in learning.status.text()
         finally:
             card.deleteLater()
+        # Exercise the frozen library's sticky enabled-path behavior with an
+        # already-scanned, empty project, as when the first marker is learned.
+        learning.dialog.close()
+        current_library = window.geometry_library = GeometryLibrary(output)
+        window.config = NS(auto_enable_geometries=True, enabled_geometry_ids=None)
+        learning.library.set_active(geometry_id, False)
+        current_library.scan()
+        learning.library.set_active(geometry_id, True)
+        unavailable = output/'learned_markers'/'disabled_geometry_ids.json'
+        unavailable.write_text('null', encoding='utf-8')
+        current_library.scan()
+        learning.refresh()
+        assert current_library.marker_settings_error and not current_library.active_paths()
+        assert not window.marker_settings_warning.isHidden()
+        assert unavailable.read_text(encoding='utf-8') == 'null'
+        unavailable.unlink()
+        current_library.scan()
+        learning.refresh()
+        assert not current_library.active_paths() and window.marker_settings_warning.isHidden()
+        learning.prepare_activation({geometry_id})
+        current_library.scan()
+        assert current_library.active_paths() == (geometry.resolve(),)
+        learning.library.set_active(geometry_id, False)
+        current_library.scan()
+        assert not current_library.active_paths()
+        learning.library.set_active(geometry_id, True)
+        learning.prepare_activation({geometry_id})
+        current_library.scan()
+        assert current_library.active_paths() == (geometry.resolve(),)
         return {'passed': True, 'saved_and_restored': True, 'duplicate_rejected': True,
                 'card_remove': True,
-                'restore_all': True,
+                'restore_all': True, 'geometry_activation_after_rescan': True,
+                'malformed_settings_blocked_and_preserved': True,
                 'hardware_used': False}
     finally:
         if learning.dialog is not None:
             learning.dialog.close()
         learning.library, learning.reload = previous_library, previous_reload
+        window.geometry_library = previous_geometry_library
+        window.config = previous_config
         window._last_frame = previous_frame
         learning.refresh()

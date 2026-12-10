@@ -41,6 +41,20 @@ def test_active_data_reference_prevents_removing_old_version(tmp_path):
     assert old.exists()
 
 
+def test_restarting_predecessor_keeps_the_prepared_successor(tmp_path):
+    store = tmp_path/'versions'
+    active = version(store, 'a')
+    prepared = version(store, 'b')
+    (prepared/'sync_extension/update.json').write_text(json.dumps({'previous_app': str(active)}))
+
+    assert retire_versions(active, running=[]) == []
+    assert prepared.exists()
+
+    assert len(retire_versions(prepared, running=[])) == 1
+    assert not active.exists()
+    assert prepared.exists()
+
+
 def test_update_removes_named_predecessor_only(tmp_path):
     store = tmp_path/'versions'
     active = version(store, 'a')

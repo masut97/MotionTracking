@@ -215,12 +215,12 @@ def load_config(path: Path | None) -> tuple[dict, Path]:
 
 def _frame_key_and_time(row: dict[str, str]) -> tuple[str, float] | None:
     sample = (
-        row.get("shared_sample_index", "").strip()
-        or row.get("frame_counter", "").strip()
+        (row.get("shared_sample_index") or "").strip()
+        or (row.get("frame_counter") or "").strip()
     )
     time_text = (
-        row.get("time_since_start_s", "").strip()
-        or row.get("computer_monotonic_s", "").strip()
+        (row.get("time_since_start_s") or "").strip()
+        or (row.get("computer_monotonic_s") or "").strip()
     )
     if not sample or not time_text:
         return None
@@ -252,6 +252,7 @@ def _load_current_tracking(path: Path, marker_ids: Sequence[int], *, explicit_in
     unseen = {}
     wanted = set(marker_ids)
     ambiguous = set()
+    conflicting_times = set()
     geometry_tracks = {}
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
@@ -280,6 +281,7 @@ def _load_current_tracking(path: Path, marker_ids: Sequence[int], *, explicit_in
             frames.setdefault(sample, {})
             if sample in frame_times and abs(frame_times[sample]-sample_time)>1e-8:
                 invalid_rows += 1
+                conflicting_times.add(sample)
             frame_times.setdefault(sample, sample_time)
             try:
                 marker_id = int(row["geometry_id"])
@@ -287,7 +289,7 @@ def _load_current_tracking(path: Path, marker_ids: Sequence[int], *, explicit_in
                 if row.get('visible','')=='0':unseen.setdefault(sample,set()).update(wanted)
                 continue
             if explicit_instances:
-                tracking_id = row.get('tracking_id', '').strip()
+                tracking_id = (row.get('tracking_id') or '').strip()
                 qualified = f'{marker_id}:{tracking_id}'
                 if qualified in wanted:
                     marker_id = qualified
@@ -296,8 +298,8 @@ def _load_current_tracking(path: Path, marker_ids: Sequence[int], *, explicit_in
             if marker_id not in wanted:
                 continue
             if (explicit_instances and not allow_geometry_tracking_changes
-                    and isinstance(marker_id, int) and row.get('tracking_id', '').strip()):
-                geometry_tracks.setdefault(marker_id, set()).add(row['tracking_id'].strip())
+                    and isinstance(marker_id, int) and tracking_id):
+                geometry_tracks.setdefault(marker_id, set()).add(tracking_id)
             if row.get("visible", "") != "1":
                 if row.get("visible", "") == "0":
                     unseen.setdefault(sample,set()).add(marker_id)
@@ -306,7 +308,7 @@ def _load_current_tracking(path: Path, marker_ids: Sequence[int], *, explicit_in
                 continue
             try:
                 rotation = common._matrix([float(row[name]) for name in common.ROTATION_COLUMNS])
-                error_text = row.get("registration_error_mm", "").strip()
+                error_text = (row.get("registration_error_mm") or "").strip()
                 pose = RomPose(rotation=rotation,
                     translation_mm=(float(row["x_mm"]),float(row["y_mm"]),float(row["z_mm"])),
                     registration_error_mm=float(error_text) if error_text else math.nan)
@@ -332,7 +334,7 @@ def _load_current_tracking(path: Path, marker_ids: Sequence[int], *, explicit_in
     complete = [
         (frame_times[key], poses)
         for key, poses in frames.items()
-        if all(marker_id in poses for marker_id in marker_ids)
+        if key not in conflicting_times and all(marker_id in poses for marker_id in marker_ids)
     ]
     # Acquisition order is evidence: sorting would hide backwards timestamps.
     if not complete:
@@ -431,7 +433,7 @@ def load_tracking(path: Path, marker_ids: Sequence[int]) -> RomTrackingData:
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         headers = [value.strip() for value in next(csv.reader(stream), [])]
     if "geometry_id" in headers:
-        return _load_current_tracking(path, marker_ids)
+        return _load_current_tracking(path, marker_ids, reject_duplicate_poses=True)
     return _load_legacy_tracking(path, marker_ids)
 
 

@@ -70,11 +70,22 @@ class LearnedLibrary:
     def path(self, geometry_id, active=True):
         return (self.root if active else self.storage) / f'geometry{geometry_id}.json5'
 
+    def owns_id(self, geometry_id):
+        return (self.path(geometry_id, False).exists() or
+                (self.storage / f'{geometry_id}.name.json').exists())
+
     def disabled_ids(self):
         path = self.storage / 'disabled_geometry_ids.json'
-        if not path.exists():
+        try:
+            values = json.loads(path.read_text(encoding='utf-8'))
+        except FileNotFoundError:
             return set()
-        return set(map(int, json.loads(path.read_text(encoding='utf-8'))))
+        except (OSError, ValueError) as error:
+            raise ValueError(f'Cannot read marker settings: {path}') from error
+        if not isinstance(values, list) or any(type(value) is not int or not 0 <= value <= 2147483647
+                                                for value in values):
+            raise ValueError(f'Invalid marker settings: {path}')
+        return set(values)
 
     def set_disabled_ids(self, ids):
         write_json(self.storage / 'disabled_geometry_ids.json', sorted(ids))
@@ -104,7 +115,7 @@ class LearnedLibrary:
             raise ValueError('Enter a name.')
         path = self.path(geometry_id)
         label = self.storage / f'{geometry_id}.name.json'
-        if path.exists() or self.path(geometry_id, False).exists() or label.exists():
+        if path.exists() or self.owns_id(geometry_id):
             raise ValueError(f'Geometry ID {geometry_id} is already in use.')
         write_json(label, name)
         try:
@@ -162,10 +173,19 @@ def install_geometry_filter(library_class):
         scan(library, *args, **kwargs)
         try:
             disabled = LearnedLibrary(library.project_directory).disabled_ids()
-        except (OSError, ValueError, TypeError):
-            LOGGER.exception('Could not read disabled marker IDs')
-            raise
-        library._entries = [replace(entry, enabled=False) if entry.geometry_id in disabled else entry
+        except ValueError as error:
+            library.marker_settings_error = str(error)
+            LOGGER.warning('%s. No marker geometries were activated.', error)
+            disabled = {entry.geometry_id for entry in library.entries}
+        else:
+            library.marker_settings_error = None
+            requested = getattr(library, '_requested_marker_activation', set()).difference(disabled)
+            for entry in library.entries:
+                if (entry.geometry_id in requested and entry.valid and
+                        entry.duplicate_of is None and not entry.enabled):
+                    library.set_enabled(entry.path, True)
+            library._requested_marker_activation = set()
+        library._entries = [replace(entry, enabled=False) if entry.enabled and entry.geometry_id in disabled else entry
                             for entry in library.entries]
         return library.entries
 

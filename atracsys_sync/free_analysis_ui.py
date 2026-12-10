@@ -407,11 +407,11 @@ class FreeAnalysisController(QObject):
     def available(self):
         w = self.window
         process = getattr(w, '_analysis_process', None)
+        retrospective = getattr(w, 'retrospective_controller', None)
         return (not self.busy() and w.recorder.stats().state == 'Gestoppt'
                 and w.script_panel.pending is None and not w.update_controller.busy()
                 and (process is None or process.poll() is not None)
-                and not (getattr(w, 'retrospective_controller', None) and w.retrospective_controller.worker
-                         and w.retrospective_controller.worker.isRunning()))
+                and (retrospective is None or not retrospective.busy()))
 
     def refresh(self):
         enabled = self.available()

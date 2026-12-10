@@ -1,13 +1,30 @@
 """Pure status formatting shared by arbitrary measurement sources and the UI."""
 
 def display_source_state(state):
-    for source, label in (('Datenlücke', 'Data gap'), ('Keine Daten', 'No data'),
+    for source, label in (('Warte auf Daten', 'Waiting for data'),
+                          ('Datenlücke', 'Data gap'), ('Keine Daten', 'No data'),
                           ('Verbinden', 'Connecting'), ('Bereit', 'Ready'),
                           ('Gestoppt', 'Stopped'), ('Gespeichert', 'Saved'),
                           ('Aufnahme', 'Recording'), ('Läuft', 'Running'), ('Fehler', 'Error')):
         if state.startswith(source):
             return label + state[len(source):]
     return state
+
+
+def source_indicator(report, busy):
+    state = display_source_state(report['state'])
+    error = report['error']
+    missing = report['missing']
+    dropped = report['dropped']
+    details = f'Missing values: {missing}\nDropped samples: {dropped}' if missing or dropped else ''
+    if error:
+        return state, error, '#ff7a7a'
+    if not busy and (missing or dropped):
+        return 'Data gap · incomplete', details, '#edb55e'
+    if not busy:
+        state = 'Saved' if report['rows'] else 'Test passed' if report['samples'] else 'No data'
+    warning = state.startswith('Data gap') or state in {'No data', 'Waiting for data'}
+    return state, details, '#73d6a0' if report['samples'] and not warning else '#edb55e'
 
 
 def display_script_name(name):

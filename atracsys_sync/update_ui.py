@@ -100,7 +100,9 @@ class UpdateController:
         if self.busy():
             return
         free = getattr(self.window, 'free_analysis_controller', None)
-        if free is not None and free.busy():
+        retrospective = getattr(self.window, 'retrospective_controller', None)
+        if ((free is not None and free.busy()) or
+                (retrospective is not None and retrospective.busy())):
             QMessageBox.information(self.window, 'Update', 'Finish the current marker assignment or analysis first.')
             return
         if panel.testing or panel.pending is not None or (panel.group is not None and panel.group.recording) or self.window.recorder.stats().state != "Gestoppt":

@@ -20,13 +20,19 @@ class MarkerLearning:
         self.refresh()
 
     def refresh(self):
+        self.markers = self.library.markers()
         try:
-            self.markers = self.library.markers()
             self.disabled = self.library.disabled_ids()
-        except (OSError, ValueError):
-            LOGGER.exception('Could not load learned markers')
-            self.markers = {}
-            self.disabled = set()
+        except ValueError as error:
+            self.settings_error = str(error)
+            self.disabled = {entry.geometry_id for entry in self.window.geometry_library.entries}
+        else:
+            self.settings_error = getattr(self.window.geometry_library, 'marker_settings_error', None)
+        warning = getattr(self.window, 'marker_settings_warning', None)
+        if warning is not None:
+            warning.setVisible(bool(self.settings_error))
+            if self.settings_error:
+                warning.setToolTip(self.settings_error)
 
     def available(self):
         w = self.window
@@ -35,6 +41,11 @@ class MarkerLearning:
                 and w._calibration_dialog is None and w._step_converter_dialog is None)
 
     def show(self):
+        self.refresh()
+        if self.settings_error:
+            QMessageBox.warning(self.window, 'Invalid marker settings',
+                                f'{self.settings_error}\n\nCorrect the file and restart Motion Tracking.')
+            return
         if not self.available():
             QMessageBox.information(self.window, 'Learn marker',
                                     'Finish the recording, update, or open geometry dialog first.')
@@ -131,9 +142,9 @@ class MarkerLearning:
         entries = self.entries()
         active = item is not None and entries[item.data(Qt.ItemDataRole.UserRole)][1]
         self.toggle.setText('Remove from tracking' if active else 'Restore to tracking')
-        self.toggle.setEnabled(item is not None and self.capture is None)
+        self.toggle.setEnabled(item is not None and self.capture is None and not self.settings_error)
         if hasattr(self, 'restore_button'):
-            self.restore_button.setEnabled(self.capture is None and (
+            self.restore_button.setEnabled(self.capture is None and not self.settings_error and (
                 bool(self.window._dismissed_markers) or any(not active for _, active in entries.values())))
 
     def entries(self):
@@ -149,13 +160,18 @@ class MarkerLearning:
                 | set(self.library.markers()) | self.library.disabled_ids())
 
     def validate_id(self, *, warn=False):
-        occupied = self.geometry_id.value() in self.reserved_ids()
-        self.start.setEnabled(not occupied and self.capture is None)
+        try:
+            occupied = self.geometry_id.value() in self.reserved_ids()
+        except ValueError as error:
+            self.status.setText(str(error))
+            self.start.setEnabled(False)
+            return False
+        self.start.setEnabled(not occupied and self.capture is None and not self.settings_error)
         if occupied and (warn or not self.status.text()):
             self.status.setText(f'Geometry ID {self.geometry_id.value()} is already in use. Choose a different ID.')
         elif not occupied and self.status.text().startswith('Geometry ID '):
             self.status.clear()
-        return not occupied
+        return not occupied and not self.settings_error
 
     def begin(self):
         if not self.validate_id(warn=True):
@@ -217,10 +233,8 @@ class MarkerLearning:
         from .instance_visibility import drop_card, prune_registry
 
         w = self.window
-        ids = w.config.enabled_geometry_ids
-        if active and not w.config.auto_enable_geometries:
-            w.config.enabled_geometry_ids = sorted(set(ids or ()) | {geometry_id})
-            w._save_preferences()
+        if active:
+            self.prepare_activation({geometry_id})
         for key, card in tuple(w._marker_cards.items()):
             if card.geometry_id == geometry_id:
                 drop_card(w, key)
@@ -229,6 +243,14 @@ class MarkerLearning:
         self.refresh()
         w._sync_marker_cards(w.marker_registry.states())
         w._step_geometry_saved((path,))
+
+    def prepare_activation(self, ids):
+        w = self.window
+        w.geometry_library._requested_marker_activation = ids
+        configured = w.config.enabled_geometry_ids
+        if configured is not None or not w.config.auto_enable_geometries:
+            w.config.enabled_geometry_ids = sorted(set(configured or ()) | ids)
+            w._save_preferences()
 
     def toggle_selected(self):
         item = self.items.currentItem()
@@ -240,6 +262,7 @@ class MarkerLearning:
         self.populate()
 
     def change_tracking(self, geometry_id, active):
+        disabled = self.library.disabled_ids()
         if geometry_id in self.markers:
             if active:
                 match = self.library.similar_marker(self.library.points(geometry_id, False),
@@ -247,7 +270,6 @@ class MarkerLearning:
                 if match:
                     raise ValueError(f'“{match[1]}” (ID {match[0]}) has nearly identical geometry.')
             return self.library.set_active(geometry_id, active)
-        disabled = self.library.disabled_ids()
         if active:
             disabled.discard(geometry_id)
         else:
@@ -286,10 +308,7 @@ class MarkerLearning:
                     skipped.append(f'{name}: {error}')
         w = self.window
         if restored:
-            ids = {geometry_id for geometry_id, _ in restored}
-            if not w.config.auto_enable_geometries:
-                w.config.enabled_geometry_ids = sorted(set(w.config.enabled_geometry_ids or ()) | ids)
-                w._save_preferences()
+            self.prepare_activation({geometry_id for geometry_id, _ in restored})
             self.refresh()
             w._step_geometry_saved(tuple(path for _, path in restored if path is not None))
         w._dismissed_markers.clear()

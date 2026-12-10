@@ -9,6 +9,7 @@ from atracsys_sync.runner import ScriptGroup
 from atracsys_sync.protocol import ScriptSpec
 from atracsys_sync.status import format_values, synchronization_status
 from atracsys_sync.adapter import validate_tracker_contract
+from atracsys_sync.integration import _finalize_auxiliary, _rollback_failed_start
 
 
 DEMO = ScriptSpec.read(Path(__file__).resolve().parents[1] / "measurement_scripts/demo.py")
@@ -74,6 +75,79 @@ def test_initial_metadata_write_error_never_publishes_partial_final_json(tmp_pat
         group.begin_recording(tmp_path / "trial.csv", "new", time.monotonic())
     group.stop()
     assert not (tmp_path / "trial.scripts.json").exists()
+
+
+def test_missing_script_observation_marks_recording_incomplete(tmp_path, monkeypatch):
+    group = ScriptGroup([(DEMO, DEMO.defaults)], 20)
+    source = group.sources[0]
+    source.ready.set()
+    monkeypatch.setattr(source, "join", lambda timeout=4: source._finalize())
+    group.begin_recording(tmp_path / "trial.csv", "missing", 0)
+    tick = group.frame(SimpleNamespace(computer_monotonic_s=1.0, frame_counter=1, device_timestamp_us=100))
+    source._sample(tick, {"tick": tick, "values": None, "received_monotonic_s": 1.01})
+    stats = SimpleNamespace(frame_count=1, last_error="")
+    recorder = SimpleNamespace(stats=lambda: stats, _script_group=group)
+
+    _finalize_auxiliary(recorder, tracker_stats=stats)
+
+    assert source.rows == group.sample_index == 1
+    assert json.loads(group.metadata_path.read_text())["state"] == "incomplete"
+    assert ".scripts.json" in recorder._last_error
+    assert recorder._script_group is None
+
+
+@pytest.mark.parametrize("primary_failure", [None, RuntimeError("tracker stop failed")])
+def test_cleanup_detaches_both_sidecars_and_retains_all_errors(tmp_path, primary_failure):
+    events = []
+
+    def close_fiducials():
+        events.append("fiducials")
+        raise OSError("fiducial manifest disk full")
+
+    def stop_group(tracker_stats=None):
+        events.append("scripts")
+        raise OSError("script manifest disk full")
+
+    fiducials = SimpleNamespace(close=close_fiducials, info={"error": ""})
+    group = SimpleNamespace(stop=stop_group, session={}, metadata_path=tmp_path / "trial.scripts.json")
+    stats = SimpleNamespace(last_error="Prior tracker error.")
+    recorder = SimpleNamespace(stats=lambda: stats, _last_error=stats.last_error,
+                               _script_group=group, _fiducial_session=fiducials)
+
+    _finalize_auxiliary(recorder, failure=primary_failure)
+
+    assert recorder._script_group is None and recorder._fiducial_session is None
+    assert events == ["fiducials", "scripts"]
+    assert "Prior tracker error." in recorder._last_error
+    assert "fiducial manifest disk full" in recorder._last_error
+    assert "script manifest disk full" in recorder._last_error
+    if primary_failure is not None:
+        assert str(primary_failure) == group.session["tracker_error"] == fiducials.info["error"]
+        assert len(primary_failure.__notes__) == 2
+
+
+@pytest.mark.parametrize('tracker_state', ['Gestoppt', 'Recording'])
+def test_failed_start_rolls_back_prepared_sources_and_preserves_root_cause(tracker_state):
+    events = []
+
+    def stop_tracker(recorder):
+        events.append('tracker')
+        raise OSError('tracker cleanup failed')
+
+    group = SimpleNamespace(stop=lambda **kwargs: events.append('scripts'),
+                            session={}, metadata_path=None)
+    recorder = SimpleNamespace(stats=lambda: SimpleNamespace(state=tracker_state), _script_group=group)
+
+    with pytest.raises(ValueError, match='invalid local configuration') as failure:
+        with _rollback_failed_start(recorder, stop_tracker):
+            raise ValueError('invalid local configuration')
+
+    assert recorder._script_group is None
+    if tracker_state == 'Gestoppt':
+        assert events == ['scripts']
+    else:
+        assert events == ['tracker', 'scripts']
+        assert any('tracker cleanup failed' in note for note in failure.value.__notes__)
 
 
 def test_generic_nullable_measurement_status_does_not_assume_force_sensor():

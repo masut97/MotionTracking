@@ -1,7 +1,54 @@
 """Explicit hooks into the inspected installed version; original modules stay intact."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import time
+
+
+def _finalize_auxiliary(recorder, tracker_stats=None, failure=None):
+    """Close both sidecar writers independently and retain any prior error."""
+    fiducials = getattr(recorder, "_fiducial_session", None)
+    group = getattr(recorder, "_script_group", None)
+    recorder._fiducial_session = recorder._script_group = None
+    problems = []
+    if fiducials is not None:
+        if failure is not None and not fiducials.info["error"]:
+            fiducials.info["error"] = str(failure) or type(failure).__name__
+        try:
+            if not fiducials.close()["complete"] and failure is None:
+                problems.append("Fiducial export is incomplete. See the .fiducials.json file.")
+        except Exception as error:
+            problems.append(f"Could not finalize fiducial export: {error}")
+    if group is not None:
+        if failure is not None and group.metadata_path is not None:
+            group.session.setdefault("tracker_error", str(failure) or type(failure).__name__)
+        try:
+            group.stop(tracker_stats=tracker_stats)
+            if group.session.get("state") == "incomplete" and failure is None:
+                problems.append("Measurement script recording is incomplete. See the .scripts.json file.")
+        except Exception as error:
+            problems.append(f"Could not finalize measurement scripts: {error}")
+    if problems:
+        if failure is not None:
+            for problem in problems:
+                failure.add_note(problem)
+        previous_error = getattr(recorder, "_last_error", "")
+        recorder._last_error = " ".join(dict.fromkeys(filter(None, [previous_error, *problems])))
+
+
+@contextmanager
+def _rollback_failed_start(recorder, stop_tracker):
+    try:
+        yield
+    except Exception as error:
+        tracker_stats = None
+        try:
+            if recorder.stats().state != "Gestoppt":
+                tracker_stats = stop_tracker(recorder)
+        except Exception as cleanup_error:
+            error.add_note(f"Could not finalize tracker recording: {cleanup_error}")
+        _finalize_auxiliary(recorder, tracker_stats=tracker_stats, failure=error)
+        raise
 
 
 def install():
@@ -72,16 +119,16 @@ def install():
         group = getattr(self, "_script_group", None)
         context = None
         fiducial_definitions, fiducial_info = {}, {}
-        root = getattr(self, '_coordinate_project_root', None)
-        if root is not None:
-            # Read local files BEFORE establishing either recording clock.
-            # The fixed RecordingWorker contract puts metadata third, or in a keyword.
-            from .coordinate_context import snapshot
-            metadata = kwargs.get('metadata', args[2] if len(args) > 2 else {})
-            names = metadata.get('geometry_files', ()) if isinstance(metadata, dict) else ()
-            context = snapshot(root, names)
-            fiducial_definitions, fiducial_info = load_geometries(root, names)
-        try:
+        with _rollback_failed_start(self, stop_original):
+            root = getattr(self, '_coordinate_project_root', None)
+            if root is not None:
+                # Read local files before establishing either recording clock.
+                # The fixed RecordingWorker contract puts metadata third, or in a keyword.
+                from .coordinate_context import snapshot
+                metadata = kwargs.get('metadata', args[2] if len(args) > 2 else {})
+                names = metadata.get('geometry_files', ()) if isinstance(metadata, dict) else ()
+                context = snapshot(root, names)
+                fiducial_definitions, fiducial_info = load_geometries(root, names)
             # Hold the existing re-entrant lock until auxiliary writers are initialized.
             # The acquisition and write hooks acquire it before consuming a frame.
             with self._lock:
@@ -120,17 +167,6 @@ def install():
                 if context is not None:
                     self._metadata['coordinate_context'] = context
                 return result
-        except Exception:
-            if self.stats().state != "Gestoppt":
-                stop_original(self)
-            fiducials = getattr(self, '_fiducial_session', None)
-            self._fiducial_session = None
-            if fiducials is not None:
-                fiducials.info['error'] = fiducials.info['error'] or 'Recording preparation did not complete.'
-                fiducials.close()
-            if group is not None:
-                group.stop()
-            raise
 
     def enqueue(self, frame):
         with self._lock:
@@ -171,27 +207,13 @@ def install():
         return write_original(self, Writer(), frame)
 
     def stop(self, *args, **kwargs):
-        fiducials = getattr(self, '_fiducial_session', None)
         try:
             result = stop_original(self, *args, **kwargs)
-        finally:
-            self._fiducial_session = None
-            if fiducials is not None:
-                try:
-                    report = fiducials.close()
-                    if not report['complete']:
-                        self._last_error = 'Fiducial export is incomplete. See the .fiducials.json file.'
-                except OSError as error:
-                    self._last_error = f'Could not finalize fiducial export: {error}'
-        group = getattr(self, "_script_group", None)
-        if group is not None:
-            group.stop(tracker_stats=result)
-            problems = [s.snapshot() for s in group.sources if s.error or s.rows != group.sample_index]
-            if problems:
-                self._last_error = "Measurement script recording is incomplete. See the .scripts.json file."
-            self._script_group = None
-            return self.stats()
-        return self.stats() if fiducials is not None else result
+        except Exception as error:
+            _finalize_auxiliary(self, failure=error)
+            raise
+        _finalize_auxiliary(self, tracker_stats=result)
+        return self.stats()
 
     def init_window(self, *args, **kwargs):
         window_init(self, *args, **kwargs)
@@ -214,6 +236,10 @@ def install():
             retire_in_background(self.project_root)
 
     def start_window(self, *args, **kwargs):
+        if (getattr(self.geometry_library, 'marker_settings_error', None)
+                or self.marker_learning.settings_error):
+            self._set_recording_message('Marker settings are invalid. See the marker warning below.', 'error')
+            return False
         if self.marker_learning.dialog is not None:
             self._set_recording_message('Close the marker library before recording.', 'ready')
             return
@@ -252,6 +278,11 @@ def install():
         free = getattr(self, 'free_analysis_controller', None)
         if free is not None and free.busy():
             self._set_recording_message('Wait for the custom analysis to finish before closing.', 'ready')
+            event.ignore()
+            return
+        retrospective = getattr(self, 'retrospective_controller', None)
+        if retrospective is not None and retrospective.busy():
+            self._set_recording_message('Wait for historical ROM analysis to finish before closing.', 'ready')
             event.ignore()
             return
         updater = getattr(self, "update_controller", None)

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFi
 
 from .protocol import ScriptSpec, hardware_requirement
 from .runner import ScriptGroup
-from .status import display_script_name, display_source_state, format_values, synchronization_status
+from .status import display_script_name, display_source_state, format_values, source_indicator, synchronization_status
 
 
 class ScriptPanel(QGroupBox):
@@ -289,15 +289,11 @@ class ScriptPanel(QGroupBox):
             report = reports.get(spec.path)
             if not report:
                 continue
-            state = report["state"]
-            if not busy and not report["error"]:
-                state = "Test passed" if report["samples"] else "Keine Daten"
-                if report["rows"]:
-                    state = "Gespeichert"
-            self.table.item(row, 1).setText(display_source_state(state))
-            self.table.item(row, 1).setToolTip(report["error"] or "")
-            warning = report["state"].startswith("Datenlücke") or report["state"] == "Keine Daten"
-            self.table.item(row, 1).setForeground(QColor("#ff7a7a" if report["error"] else "#edb55e" if warning else "#73d6a0" if report["samples"] else "#edb55e"))
+            state, details, color = source_indicator(report, busy)
+            indicator = self.table.item(row, 1)
+            indicator.setText(state)
+            indicator.setToolTip(details)
+            indicator.setForeground(QColor(color))
             measured_rate = (report["values"] or {}).get("sensor_rate_Hz")
             if measured_rate is None:
                 measured_rate = report["rate_hz"]

@@ -74,3 +74,36 @@ def test_disabled_project_geometry_survives_rescan_and_restore(tmp_path):
     assert Library().scan() == (Entry(351, False), Entry(451))
     store.set_disabled_ids(set())
     assert Library().scan() == (Entry(351), Entry(451))
+
+
+@pytest.mark.parametrize('malformed', ['', '{', 'null', '451', '{"451": true}', '[true]', '["451"]', '[2147483648]'])
+def test_invalid_exclusion_list_blocks_geometries_without_overwriting_file(tmp_path, malformed):
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Entry:
+        geometry_id: int
+        enabled: bool = True
+
+    class Library:
+        project_directory = tmp_path
+
+        @property
+        def entries(self):
+            return tuple(self._entries)
+
+        def scan(self):
+            self._entries = [Entry(351), Entry(451)]
+
+    store = LearnedLibrary(tmp_path)
+    store.storage.mkdir()
+    path = store.storage / 'disabled_geometry_ids.json'
+    path.write_text(malformed)
+    install_geometry_filter(Library)
+    library = Library()
+    assert library.scan() == (Entry(351, False), Entry(451, False))
+    assert 'marker settings' in library.marker_settings_error
+    assert path.read_text() == malformed
+    store.set_disabled_ids({451})
+    assert library.scan() == (Entry(351), Entry(451, False))
+    assert library.marker_settings_error is None

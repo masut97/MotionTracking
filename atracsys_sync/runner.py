@@ -113,7 +113,8 @@ class SourceProcess:
             rate = (self.samples - 1) / (self.last_at - self.first_at) if self.samples > 1 and self.last_at > self.first_at else 0.0
             return {"name": self.spec.name, "state": state, "error": self.error,
                     "samples": self.samples, "rows": self.rows, "dropped": self.drops,
-                    "missing": self.missing, "rate_hz": rate, "values": self.last_values,
+                    "missing": self.missing, "last_response_had_data": self.last_response_had_data,
+                    "rate_hz": rate, "values": self.last_values,
                     "age_s": age, "path": str(self.path or ""),
                     "simulated": self.spec.simulated, "hardware_synchronized": False,
                     "synchronization": self._synchronization()}
@@ -184,16 +185,27 @@ class SourceProcess:
                     self.error = str(exc) or type(exc).__name__
                 self.state = "Fehler"
         finally:
-            if self.process is not None:
+            self._finish_worker()
+
+    def _finish_worker(self):
+        # The recording still needs to be closed when OS process cleanup fails.
+        try:
+            if self.process is None:
+                return
+            try:
+                self.process.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                self.process.terminate()
                 try:
-                    self.process.wait(timeout=0.5)
+                    self.process.wait(timeout=1)
                 except subprocess.TimeoutExpired:
-                    self.process.terminate()
-                    try:
-                        self.process.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        self.process.kill()
-                        self.process.wait(timeout=1)
+                    self.process.kill()
+                    self.process.wait(timeout=1)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            with self.lock:
+                self.error = self.error or f"Could not shut down measurement worker: {exc}"
+                self.state = "Fehler"
+        finally:
             self._finalize()
 
     def _check(self, response, expected):
@@ -243,7 +255,11 @@ class SourceProcess:
                 with self.lock:
                     self.error = "Skript reagiert nicht auf Stop; Prozess wird beendet."
                 if self.process and self.process.poll() is None:
-                    self.process.terminate()
+                    try:
+                        self.process.terminate()
+                    except OSError as exc:
+                        with self.lock:
+                            self.error += f" Could not terminate worker: {exc}"
                 if self.connection:
                     try:
                         self.connection.shutdown(socket.SHUT_RDWR)
@@ -371,11 +387,15 @@ class ScriptGroup:
             source.request_stop()
         deadline = time.monotonic() + 4
         for source in self.sources:
-            source.join(max(0, deadline - time.monotonic()))
+            try:
+                source.join(max(0, deadline - time.monotonic()))
+            except (OSError, RuntimeError) as exc:
+                with source.lock:
+                    source.error = source.error or f"Could not stop measurement worker: {exc}"
         if self.metadata_path is not None:
             if tracker_stats is not None:
                 self.session.update(tracker_written_frames=tracker_stats.frame_count,
-                                    tracker_error=tracker_stats.last_error)
+                                    tracker_error=(self.session.get("tracker_error") or tracker_stats.last_error))
             reports = [source.snapshot() for source in self.sources]
             complete = self.sample_index > 0 and all(
                 not r["error"] and not r["missing"] and not r["dropped"] and r["rows"] == self.sample_index

@@ -2,6 +2,7 @@ import csv
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import time
 from types import SimpleNamespace
 
@@ -9,10 +10,20 @@ import pytest
 
 from atracsys_sync.protocol import ScriptSpec, hardware_requirement, validate_values
 from atracsys_sync.runner import ScriptGroup, SourceProcess
+from atracsys_sync.status import source_indicator
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ScriptSpec.read(ROOT / "measurement_scripts/demo.py")
 FORCE = ScriptSpec.read(ROOT / "measurement_scripts/zugkraft.py")
+
+
+def test_incomplete_device_recording_cannot_have_green_saved_status():
+    report = dict(state='Gestoppt', error='', samples=4, rows=7, missing=2, dropped=1)
+    state, details, color = source_indicator(report, busy=False)
+    assert state == 'Data gap · incomplete'
+    assert details == 'Missing values: 2\nDropped samples: 1'
+    assert color == '#edb55e'
+    assert source_indicator(dict(report, missing=0, dropped=0), busy=False)[0] == 'Saved'
 
 
 def wait_until(predicate, timeout=6):
@@ -240,3 +251,25 @@ def test_existing_manifest_is_not_owned_or_changed_after_start_collision(tmp_pat
         group.begin_recording(tmp_path / "existing.csv", "new", time.perf_counter())
     group.stop()
     assert manifest.read_bytes() == original
+
+
+def test_process_cleanup_failure_still_closes_recording_and_preserves_partial(tmp_path):
+    class Process:
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired("measurement worker", timeout)
+
+        def terminate(self):
+            raise PermissionError("process termination unavailable")
+
+    source = SourceProcess(DEMO, DEMO.defaults, 20)
+    source.ready.set()
+    source.begin_recording(tmp_path / "trial.csv", "session")
+    source.process = Process()
+
+    source._finish_worker()
+
+    assert source.file is None
+    assert not source.recording
+    assert not source.path.exists()
+    assert source.partial.read_text(encoding="utf-8").startswith("session_id,")
+    assert "process termination unavailable" in source.log_path.read_text(encoding="utf-8")

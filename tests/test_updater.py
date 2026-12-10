@@ -204,3 +204,4 @@ def test_absolute_owned_sdk_and_bridge_keep_effective_custom_layout(tmp_path):
     report = json.loads((updated / "sync_extension/build.json").read_text())
     source = updated / "sync_extension/atracsys_sync/bootstrap.py"
     assert report["files"]["sync_extension/atracsys_sync/bootstrap.py"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert updater.install_update(app, path, tmp_path / "versions", digest, REVISION) == updated

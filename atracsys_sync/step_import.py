@@ -115,10 +115,26 @@ def extract(path, api, direct_extract):
 def install():
     from atracsys_tracker import step_geometry as api
     from atracsys_tracker.ui import step_converter_dialog as dialog
+    from PySide6.QtWidgets import QMessageBox
+    from .learned_geometry import LearnedLibrary
+
     if getattr(api,'_assembly_direction_fixed',False): return
     original=api.extract_sphere_centres
     def corrected(path): return extract(path,api,original)
+
+    save = dialog.StepConverterDialog._save_to_project
+
+    def save_to_project(converter):
+        geometry_id = converter.geometry_id.value()
+        targets = converter._geometry_targets()
+        if any(LearnedLibrary(path.parent).owns_id(geometry_id) for path in targets):
+            QMessageBox.warning(converter, 'Geometry ID already in use',
+                                f'ID {geometry_id} is reserved by a learned marker. Choose a different ID.')
+            return
+        return save(converter)
+
     corrected.__wrapped__=original
     api.extract_sphere_centres=corrected
     dialog.extract_sphere_centres=corrected
+    dialog.StepConverterDialog._save_to_project=save_to_project
     api._assembly_direction_fixed=True

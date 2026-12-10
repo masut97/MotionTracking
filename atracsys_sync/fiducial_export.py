@@ -21,6 +21,7 @@ COLUMNS = ('session_id', 'frame_counter', 'device_timestamp_us', 'computer_monot
            'x_mm', 'y_mm', 'z_mm', 'left_index', 'right_index', 'epipolar_error_px',
            'triangulation_error_mm', 'probability', 'status')
 MATCH_LIMIT_MM = 1.0
+CLOSE_TIMEOUT_SECONDS = 15
 
 
 def sdk_observation_rows(frame, definitions):
@@ -165,21 +166,33 @@ class FiducialSession:
                          invalid_observations=0, measurement_ring_drops=0,
                          incomplete_sdk_frames=0, finalized=False, complete=False)
         self.info.update(info)
-        self.queue = queue.Queue(capacity)
+        self.capacity = capacity
+        self.queue = queue.Queue(capacity + 1 if capacity > 0 else 0)
         self.lock = threading.Lock()
+        self.close_lock = threading.Lock()
         self.closed = False
         self.last_identity = None
         # Reserve both outputs exclusively. Never replace a pre-existing sidecar.
-        self.meta_stream = self.manifest.open('x', encoding='utf-8')
+        reserved = []
         try:
+            self.meta_stream = self.manifest.open('x', encoding='utf-8')
+            reserved.append((self.manifest, self.meta_stream))
             self.stream = self.path.open('x', encoding='utf-8-sig', newline='')
-        except Exception:
-            self.meta_stream.close()
+            reserved.append((self.path, self.stream))
+            self.writer = csv.DictWriter(self.stream, fieldnames=COLUMNS)
+            self.writer.writeheader()
+            self.thread = threading.Thread(target=self._run, name='FiducialWriter', daemon=True)
+            self.thread.start()
+        except Exception as error:
+            # No capture could have started yet. Release our own reservations
+            # even if the second open, the header write or thread startup fails.
+            for path, stream in reversed(reserved):
+                try:
+                    stream.close()
+                    path.unlink()
+                except OSError as cleanup_error:
+                    error.add_note(f'Could not release {path.name}: {cleanup_error}')
             raise
-        self.writer = csv.DictWriter(self.stream, fieldnames=COLUMNS)
-        self.writer.writeheader()
-        self.thread = threading.Thread(target=self._run, name='FiducialWriter', daemon=True)
-        self.thread.start()
 
     def offer(self, frame):
         # Pose-ring frames carry no raw observations. Do not synthesize them.
@@ -203,10 +216,10 @@ class FiducialSession:
                 self.info['measurement_ring_drops'] = max(self.info['measurement_ring_drops'],
                     max(0, snapshot.native_owner.ring_drops-self.info.get('ring_drops_at_start', 0)))
                 self.info['incomplete_sdk_frames'] += int(bool(snapshot.native_owner.measurement_flags))
-            try:
-                self.queue.put_nowait(snapshot)
-            except queue.Full:
+            if self.capacity > 0 and self.queue.qsize() >= self.capacity:
                 self.info['queue_drops'] += 1
+            else:
+                self.queue.put_nowait(snapshot)
 
     def _run(self):
         try:
@@ -236,29 +249,35 @@ class FiducialSession:
         except Exception as error:
             self.info['error'] = str(error)
         finally:
-            self.stream.close()
+            try:
+                self.stream.close()
+            except OSError as error:
+                self.info['error'] = self.info['error'] or str(error)
 
     def close(self):
-        with self.lock:
+        with self.close_lock:
             if self.closed:
-                return self.info
-            self.closed = True
-        try:
-            self.queue.put(None, timeout=3)
-        except queue.Full:
-            self.info['error'] = 'Fiducial writer did not drain its queue before stop.'
-        self.thread.join(timeout=15)
-        if self.thread.is_alive():
-            self.info['error'] = 'Fiducial writer did not finish before stop timeout.'
-        self.info['finalized'] = not self.info['error'] and not self.thread.is_alive()
-        self.info['complete'] = (self.info['finalized'] and self.info['frames'] > 0
-                                 and not self.info['queue_drops'] and not self.info['measurement_ring_drops']
-                                 and not self.info['incomplete_sdk_frames'])
-        json.dump(self.info, self.meta_stream, indent=2)
-        self.meta_stream.flush()
-        os.fsync(self.meta_stream.fileno())
-        self.meta_stream.close()
-        return self.info
+                return self.report.copy()
+            with self.lock:
+                self.closed = True
+                # One slot stays reserved for stop, even if the writer is blocked.
+                self.queue.put_nowait(None)
+            self.thread.join(timeout=CLOSE_TIMEOUT_SECONDS)
+            timed_out = self.thread.is_alive()
+            if timed_out and not self.info['error']:
+                self.info['error'] = 'Fiducial writer did not finish before stop timeout.'
+            # The writer may resume after timeout. Keep the returned counters
+            # stable and identical to the manifest published at stop.
+            self.report = report = self.info.copy()
+            report['finalized'] = not timed_out and not report['error']
+            report['complete'] = (report['finalized'] and report['frames'] > 0
+                                  and not report['queue_drops'] and not report['measurement_ring_drops']
+                                  and not report['incomplete_sdk_frames'])
+            with self.meta_stream as stream:
+                json.dump(report, stream, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            return report.copy()
 
 
 class ObservedAdapter:

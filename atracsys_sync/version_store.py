@@ -33,7 +33,13 @@ def check_prepared(app, current, revision, archive_hash, payload):
         raise ValueError(f'Version bereits vorhanden, aber lokale Einstellungen haben sich geÃ¤ndert: {app}. Keine weitere Kopie erstellt.')
     build=json.loads((app/'sync_extension/build.json').read_text())
     if build.get('source_revision')!=revision: raise ValueError('Existing version identity mismatch')
-    if not {'AtracsysLiveTracker.exe','AtracsysLiveTracker_Messskripte.exe','native/bin/atracsys_bridge.exe'}<=build.get('files',{}).keys():
+    config = json.loads((app/'config.json').read_text(encoding='utf-8-sig'))
+    bridge = (app / (config.get('native_bridge_path') or 'native/bin/atracsys_bridge.exe')).resolve()
+    root = app.resolve()
+    if not bridge.is_relative_to(root) or bridge == root:
+        raise ValueError('Existing native bridge must belong to this local application')
+    required = {'AtracsysLiveTracker.exe', 'AtracsysLiveTracker_Messskripte.exe', bridge.relative_to(root).as_posix()}
+    if not required <= build.get('files', {}).keys():
         raise ValueError('Existing runtime manifest incomplete')
     for name,expected in build.get('files',{}).items():
         relative=Path(name)
@@ -61,7 +67,7 @@ def process_paths():
     return [Path(p).resolve() for p in paths]
 
 
-def retire_versions(active, *, running=None):
+def retire_versions(active, *, running=None, shortcut_paths=()):
     """Remove recognised inactive versions, preserving local research files first."""
     active=Path(active).resolve()
     store=active.parent.parent
@@ -76,7 +82,7 @@ def retire_versions(active, *, running=None):
             if candidate.is_absolute() and candidate.name == 'App' and candidate.parent.parent == store:
                 previous = candidate
     config=json.loads((active/'config.json').read_text(encoding='utf-8-sig'))
-    protected=[]
+    protected=[Path(path).resolve() for path in shortcut_paths]
     for key in ('measurement_directory','geometry_directory'):
         if config.get(key):
             path=Path(config[key]);protected.append((path if path.is_absolute() else active/path).resolve())
@@ -96,6 +102,11 @@ def retire_versions(active, *, running=None):
         revision=info.get('source_revision','')
         if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}',revision): continue
         if not is_previous and revision[:12]!=folder.name: continue
+        candidate_update = app/'sync_extension/update.json'
+        if candidate_update.is_file():
+            predecessor = json.loads(candidate_update.read_text(encoding='utf-8')).get('previous_app')
+            if isinstance(predecessor, str) and Path(predecessor).resolve() == active:
+                continue  # The active app's prepared successor can still be launched or retried.
         entries.append(remove_old_installation(folder,store,store.parent/'PreservedData',running=running))
     return entries
 
@@ -103,7 +114,9 @@ def retire_versions(active, *, running=None):
 def retire_in_background(active):
     import threading
     def run():
-        try: retire_versions(active)
+        try:
+            from .shortcuts import shortcut_targets
+            retire_versions(active, shortcut_paths=shortcut_targets())
         except Exception:
             import logging
             logging.getLogger(__name__).exception('Alte Version bleibt erhalten; Bereinigung nicht abgeschlossen')

@@ -19,12 +19,12 @@ OUTPUTS = {
 def marker_selector(value):
     """Legacy geometry IDs or explicit geometry:tracking identity; never an ordinal."""
     text = str(value)
-    if type(value) not in (int, str) or not re.fullmatch(r'[1-9]\d*(?::[0-9]+)?', text):
+    if type(value) not in (int, str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,9})(?::(?:0|[1-9][0-9]{0,9}))?', text):
         raise ValueError('Use a geometry ID or geometry:tracking ID.')
-    parts = text.split(':')
-    if any(str(int(p)) != p or int(p) > 2147483647 for p in parts):
+    geometry, separator, tracking = text.partition(':')
+    if int(geometry) > 0x7FFFFFFF or (separator and int(tracking) > 0xFFFFFFFF):
         raise ValueError('Invalid geometry/tracking ID.')
-    return int(text) if len(parts) == 1 else text
+    return text if separator else int(geometry)
 
 
 def validate_profile(value):

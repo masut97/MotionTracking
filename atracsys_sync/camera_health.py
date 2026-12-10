@@ -118,7 +118,7 @@ class GuardedAdapter:
 
 
 def sources_stable(reports):
-    return all(not report["error"] and report["samples"] >= 3
+    return all(not report["error"] and report["last_response_had_data"] and report["samples"] >= 3
                and report["age_s"] is not None and report["age_s"] <= FRESH_SECONDS
                for report in reports.values())
 
