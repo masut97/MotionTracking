@@ -366,6 +366,7 @@ void publish_measurement(MeasurementMemory& memory, const ftkFrameQuery* frame, 
 
 int run_bridge(const Arguments& args, SharedMemory& shared, MeasurementMemory& measurements, HANDLE stop_event, Log& log) {
     const auto sdk_bin = std::filesystem::path(args.sdk_root) / L"bin";
+    const auto network_config = sdk_bin / L"camera_network.json";
     SetDllDirectoryW(sdk_bin.c_str());
     std::int64_t image_sequence = 0;
     while (WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
@@ -373,7 +374,10 @@ int run_bridge(const Arguments& args, SharedMemory& shared, MeasurementMemory& m
         shared.header()->state = static_cast<std::uint32_t>(BridgeState::Reconnecting);
         measurements.header()->state = 3;
         ftkBuffer init_errors{};
-        ftkLibrary library = ftkInitExt(nullptr, &init_errors);
+        std::error_code config_error;
+        const bool has_network_config = std::filesystem::is_regular_file(network_config, config_error);
+        const auto config_path = has_network_config ? utf8(network_config.wstring()) : std::string{};
+        ftkLibrary library = ftkInitExt(config_path.empty() ? nullptr : config_path.c_str(), &init_errors);
         if (!library) {
             const std::string message = std::string("SDK initialisieren: ") + init_errors.data;
             copy_text(shared.header()->last_error, sizeof(shared.header()->last_error), message);
@@ -383,7 +387,7 @@ int run_bridge(const Arguments& args, SharedMemory& shared, MeasurementMemory& m
         }
         DeviceResult device;
         if (ftkEnumerateDevices(library, enumerate_callback, &device) != ftkError::FTK_OK || device.serial == 0) {
-            const auto message = last_sdk_error(library);
+            const auto message = "Kein Tracking-Gerät erkannt: " + last_sdk_error(library);
             copy_text(shared.header()->last_error, sizeof(shared.header()->last_error), message);
             log.write("Kamera suchen: " + message);
             ftkClose(&library);

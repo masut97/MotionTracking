@@ -122,7 +122,8 @@ def discover_camera(sdk_root):
         with ThreadPoolExecutor(max_workers=24) as pool:
             candidates.update(address for address in pool.map(_ping, targets) if address)
         config_path = root / 'bin/camera_network.json'
-        candidates.update(cached_addresses(config_path, networks, local))
+        if not candidates:
+            candidates = cached_addresses(config_path, networks, local)
         if not candidates:
             raise RuntimeError('Keine erreichbare Kameraadresse am Ethernetanschluss gefunden. Kamera/PoE und die bestehende Netzwerkverbindung prüfen.')
         interfaces = [{'address': address, 'port': 3509} for address in sorted(candidates, key=ipaddress.ip_address)]

@@ -8,8 +8,9 @@ from atracsys_sync import network
 
 
 @pytest.mark.parametrize('contents', [b'\x00' * 302, b'', b'{broken', b'[]',
-                                     b'{"network":null}', b'{"network":{"interfaces":{}}}', b'\xff'])
-def test_corrupt_cache_does_not_prevent_fresh_discovery(tmp_path, monkeypatch, contents):
+                                     b'{"network":null}', b'{"network":{"interfaces":{}}}', b'\xff',
+                                     b'{"network":{"interfaces":[{"address":"192.168.0.20"}]}}'])
+def test_fresh_discovery_takes_precedence_over_cache(tmp_path, monkeypatch, contents):
     sdk = tmp_path / 'sdk'
     (sdk / 'bin').mkdir(parents=True)
     (sdk / 'bin/atracsys_ftk_runtime.dll').touch()
