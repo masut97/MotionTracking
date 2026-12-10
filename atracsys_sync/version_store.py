@@ -50,7 +50,7 @@ def check_prepared(app, current, revision, archive_hash, payload):
 
 
 def process_paths():
-    code="Get-CimInstance Win32_Process | Where-Object {$_.Name -in @('AtracsysLiveTracker_Messskripte.exe','atracsys_bridge.exe')} | Select-Object -ExpandProperty ExecutablePath | ConvertTo-Json -Compress"
+    code="$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | Where-Object {$_.Name -in @('AtracsysLiveTracker.exe','AtracsysLiveTracker_Messskripte.exe','atracsys_bridge.exe')} | Select-Object -ExpandProperty ExecutablePath | ConvertTo-Json -Compress"
     result=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',code],
                           capture_output=True,text=True,timeout=30,
                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -67,15 +67,26 @@ def retire_versions(active, *, running=None):
     store=active.parent.parent
     if store.name!='versions': return []
     running=process_paths() if running is None else [Path(p).resolve() for p in running]
+    update = active/'sync_extension/update.json'
+    previous = None
+    if update.is_file():
+        path = json.loads(update.read_text(encoding='utf-8')).get('previous_app')
+        if isinstance(path, str):
+            candidate = Path(path)
+            if candidate.is_absolute() and candidate.name == 'App' and candidate.parent.parent == store:
+                previous = candidate
     config=json.loads((active/'config.json').read_text(encoding='utf-8-sig'))
     protected=[]
     for key in ('measurement_directory','geometry_directory'):
         if config.get(key):
             path=Path(config[key]);protected.append((path if path.is_absolute() else active/path).resolve())
     entries=[]
-    from .installation_cleanup import remove_old_installation
+    from .installation_cleanup import linked, remove_old_installation
     for folder in sorted(store.iterdir()):
-        if not folder.is_dir() or folder.is_symlink() or not re.fullmatch('[0-9a-f]{12}',folder.name): continue
+        if not folder.is_dir() or linked(folder): continue
+        app = folder/'App'
+        is_previous = app == previous and (app/'AtracsysLiveTracker_Messskripte.exe').is_file()
+        if not is_previous and not re.fullmatch('[0-9a-f]{12}',folder.name): continue
         folder=folder.resolve()
         if folder.parent!=store or folder==active.parent or any(p.is_relative_to(folder) for p in [*running,*protected]): continue
         manifest=folder/'App/sync_extension/build.json'
@@ -83,7 +94,8 @@ def retire_versions(active, *, running=None):
         info=json.loads(manifest.read_text())
         if info.get('project')!='MotionTracking': continue
         revision=info.get('source_revision','')
-        if not re.fullmatch('[0-9a-f]{40}',revision) or revision[:12]!=folder.name: continue
+        if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}',revision): continue
+        if not is_previous and revision[:12]!=folder.name: continue
         entries.append(remove_old_installation(folder,store,store.parent/'PreservedData',running=running))
     return entries
 

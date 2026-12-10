@@ -11,6 +11,12 @@ from atracsys_sync import updater
 REVISION = "a" * 40
 
 
+def test_missing_update_settings_keep_managed_versions_together(tmp_path):
+    app = tmp_path / "versions" / "local-build" / "App"
+    app.mkdir(parents=True)
+    assert updater.load_update_settings(app)["update_directory"] == str(tmp_path / "versions")
+
+
 def test_updater_settings_use_separate_file_and_resolve_relative_directory(tmp_path):
     app = tmp_path / "App"
     app.mkdir()

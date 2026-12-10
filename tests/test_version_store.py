@@ -41,6 +41,31 @@ def test_active_data_reference_prevents_removing_old_version(tmp_path):
     assert old.exists()
 
 
+def test_update_removes_named_predecessor_only(tmp_path):
+    store = tmp_path/'versions'
+    active = version(store, 'a')
+
+    def local_version(char, name):
+        root = version(store, char).parent
+        renamed = root.rename(store/name)/'App'
+        (renamed/'AtracsysLiveTracker_Messskripte.exe').touch()
+        return renamed
+
+    previous = local_version('b', 'local-camera-fix')
+    unrelated = local_version('c', 'local-unrelated')
+    scripts = previous/'measurement_scripts'
+    scripts.mkdir()
+    (scripts/'custom.py').write_text('# local measurement script')
+    (active/'sync_extension/update.json').write_text(json.dumps({'previous_app': str(previous)}))
+    assert retire_versions(active, running=[previous/'AtracsysLiveTracker_Messskripte.exe']) == []
+    assert len(retire_versions(active, running=[])) == 1
+    assert not previous.exists()
+    assert unrelated.exists() and active.exists()
+    saved = tmp_path/'PreservedData'/'local-camera-fix'/'files'
+    assert (saved/'App/geometries/cal.json5').read_bytes() == b'unique calibration'
+    assert (saved/'App/measurement_scripts/custom.py').read_text() == '# local measurement script'
+
+
 def test_wrong_parent_or_running_installation_cannot_be_removed(tmp_path):
     old=version(tmp_path/'versions','b').parent
     with pytest.raises(ValueError):remove_old_installation(old,tmp_path,tmp_path/'saved',running=[])

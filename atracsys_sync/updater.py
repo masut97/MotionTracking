@@ -163,7 +163,9 @@ def load_update_settings(app):
     settings = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     if not isinstance(settings, dict):
         raise ValueError("Invalid updater settings")
-    directory = settings.get("update_directory") or str(app.parent / "versions")
+    store = app.parent.parent
+    default_directory = store if app.name == "App" and store.name == "versions" else app.parent / "versions"
+    directory = settings.get("update_directory") or str(default_directory)
     if not isinstance(directory, str):
         raise ValueError("Invalid update directory")
     return {"update_directory": str(_configured_path(app, directory).resolve())}

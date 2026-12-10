@@ -20,6 +20,8 @@ def linked(path):
 def research_file(relative):
     parts={p.casefold() for p in relative.parts[:-1]}
     return (bool(parts & DATA_FOLDERS) or relative.name.endswith('.local.json') or
+            relative.suffix.lower() in {'.py', '.m'} and
+            bool(parts & {'analysis_scripts', 'measurement_scripts'}) or
             not parts & VENDOR_FOLDERS and relative.suffix.lower() in DATA_SUFFIXES)
 
 
