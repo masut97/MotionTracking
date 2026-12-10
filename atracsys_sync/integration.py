@@ -24,6 +24,11 @@ def install():
     Worker = recording.RecordingWorker
     if getattr(Worker, "_measurement_extension_installed", False):
         return
+    from .english import install as install_english
+    install_english()
+    from atracsys_tracker.geometry import GeometryLibrary
+    from .learned_geometry import install_geometry_filter
+    install_geometry_filter(GeometryLibrary)
     install_fast_outlines()
     from .step_import import install as install_step_import
     install_step_import()
@@ -82,7 +87,7 @@ def install():
             with self._lock:
                 health = self._camera_source._camera_health.snapshot()
                 if not health["stable"]:
-                    raise RuntimeError("Kameradaten sind noch nicht stabil; bitte erneut starten.")
+                    raise RuntimeError("The camera stream is still stabilizing. Start again once it is ready.")
                 self._camera_epoch = health["epoch"]
                 self._camera_last_sample = time.monotonic()
                 self._camera_abort = False
@@ -175,21 +180,23 @@ def install():
                 try:
                     report = fiducials.close()
                     if not report['complete']:
-                        self._last_error = 'Fiducial-Export unvollstÃ¤ndig; siehe .fiducials.json.'
+                        self._last_error = 'Fiducial export is incomplete. See the .fiducials.json file.'
                 except OSError as error:
-                    self._last_error = f'Fiducial-Export konnte nicht finalisiert werden: {error}'
+                    self._last_error = f'Could not finalize fiducial export: {error}'
         group = getattr(self, "_script_group", None)
         if group is not None:
             group.stop(tracker_stats=result)
             problems = [s.snapshot() for s in group.sources if s.error or s.rows != group.sample_index]
             if problems:
-                self._last_error = "Messskript-Aufnahme unvollstÃ¤ndig. Details in der .scripts.json-Datei."
+                self._last_error = "Measurement script recording is incomplete. See the .scripts.json file."
             self._script_group = None
             return self.stats()
         return self.stats() if fiducials is not None else result
 
     def init_window(self, *args, **kwargs):
         window_init(self, *args, **kwargs)
+        from .instance_visibility import install_registry
+        install_registry(self.marker_registry, self._dismissed_markers)
         self.recorder._camera_source = self.acquisition
         self.acquisition._fiducial_recorder = self.recorder
         self.recorder._coordinate_project_root = self.project_root
@@ -207,13 +214,16 @@ def install():
             retire_in_background(self.project_root)
 
     def start_window(self, *args, **kwargs):
+        if self.marker_learning.dialog is not None:
+            self._set_recording_message('Close the marker library before recording.', 'ready')
+            return
         free = getattr(self, 'free_analysis_controller', None)
         if free is not None and free.busy():
-            self._set_recording_message('Bitte die freie Zuordnung/Auswertung zuerst abschlieÃŸen.', 'ready')
+            self._set_recording_message('Finish the current marker assignment or analysis first.', 'ready')
             return
         updater = getattr(self, "update_controller", None)
         if updater is not None and updater.busy():
-            self._set_recording_message("Bitte das laufende Update abwarten.", "ready")
+            self._set_recording_message("Wait for the update to finish.", "ready")
             return
         return self.script_panel.start_recording(*args, **kwargs)
 
@@ -227,7 +237,7 @@ def install():
         result = window_refresh(self, *args, **kwargs)
         panel = getattr(self, "script_panel", None)
         if panel is not None and panel.pending is not None:
-            self._set_recording_message("MessgerÃ¤te werden vorbereitet â€¦", "ready")
+            self._set_recording_message("Preparing devices…", "ready")
         zwick = getattr(self, 'zwick_controller', None)
         if zwick is not None:
             zwick.refresh()
@@ -241,12 +251,12 @@ def install():
     def close_window(self, event):
         free = getattr(self, 'free_analysis_controller', None)
         if free is not None and free.busy():
-            self._set_recording_message('Freie Auswertung lÃ¤uft. Bitte vor dem SchlieÃŸen den Abschluss abwarten.', 'ready')
+            self._set_recording_message('Wait for the custom analysis to finish before closing.', 'ready')
             event.ignore()
             return
         updater = getattr(self, "update_controller", None)
         if updater is not None and updater.busy():
-            updater.status.setText("Update lÃ¤uft. Bitte vor dem SchlieÃŸen den Abschluss abwarten.")
+            updater.status.setText("Wait for the update to finish before closing.")
             event.ignore()
             return
         try:

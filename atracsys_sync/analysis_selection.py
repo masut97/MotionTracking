@@ -3,17 +3,17 @@ from pathlib import Path
 
 
 PRIMARY = (
-    ('auto_auswertung.py', 'Automatisch erkennen (empfohlen)'),
-    ('rom_auswertung.py', 'ROM – fünf Marker'),
-    ('trochanter_auswertung.py', 'Trochanter – Belastungsversuch'),
-    ('toggling_auswertung.py', 'Toggling – Schraube relativ zum Knochen'),
-    ('free_auswertung.py', 'Freie Marker-Auswertung'),
+    ('auto_auswertung.py', 'Auto-detect (recommended)'),
+    ('rom_auswertung.py', 'ROM – five markers'),
+    ('trochanter_auswertung.py', 'Trochanter – load test'),
+    ('toggling_auswertung.py', 'Toggling – screw relative to bone'),
+    ('free_auswertung.py', 'Custom marker analysis'),
 )
 SPECIAL = (
-    ('auswertung.py', 'Monotest – drei Marker'),
-    ('Auswertung_299_331_332.py', 'Markerprüfung – 299 / 331 / 332'),
-    ('Auswertung_299_331_333.py', 'Markerprüfung – 299 / 331 / 333'),
-    ('Auswertung_340_341_342.py', 'Markerprüfung – 340 / 341 / 342'),
+    ('auswertung.py', 'Monotest – three markers'),
+    ('Auswertung_299_331_332.py', 'Marker check – 299 / 331 / 332'),
+    ('Auswertung_299_331_333.py', 'Marker check – 299 / 331 / 333'),
+    ('Auswertung_340_341_342.py', 'Marker check – 340 / 341 / 342'),
 )
 
 
@@ -32,7 +32,7 @@ def entries(directory, selected=None, advanced=False):
     # Imported and older local entry points remain available in the expanded list.
     for name, path in sorted(available.items(), key=lambda item: item[0].casefold()):
         if advanced or path == selected:
-            result.append(('Zusätzliches Skript: ' + name, path))
+            result.append(('Additional script: ' + name, path))
     return result
 
 
@@ -46,7 +46,7 @@ def populate(window, selected=None):
     previous = combo.blockSignals(True)
     try:
         combo.clear()
-        combo.addItem('Keine automatische Auswertung', '')
+        combo.addItem('No automatic analysis', '')
         selected_index = 0
         for label, path in choices:
             combo.addItem(label, str(path))
@@ -60,9 +60,9 @@ def populate(window, selected=None):
 
 def add_profile_toggle(window, layout):
     from PySide6.QtWidgets import QCheckBox, QLabel, QHBoxLayout
-    toggle = QCheckBox('Weitere Profile und eigene Skripte anzeigen', window)
+    toggle = QCheckBox('Show more profiles and custom scripts', window)
     toggle.setObjectName('analysisProfilesToggle')
-    toggle.setToolTip('Monotest und Markerprüfungen. Eine bestehende Auswahl bleibt auch bei eingeklappter Liste erhalten.')
+    toggle.setToolTip('Includes Monotest and marker checks. Your selection is retained when the list is collapsed.')
     window.analysis_profiles_toggle = toggle
     toggle.toggled.connect(lambda _checked: populate(window, window.analysis_combo.currentData()))
     row = QHBoxLayout()
@@ -70,8 +70,8 @@ def add_profile_toggle(window, layout):
     from .free_analysis_ui import FreeAnalysisController
     window.free_analysis_controller = FreeAnalysisController(window, row)
     layout.addLayout(row)
-    hint = QLabel('Automatisch erkennt ROM, Trochanter, Toggling und Monotest anhand der Marker. '
-                  'Historische ROM-Dateien können unten separat nachausgewertet werden.', window)
+    hint = QLabel('Auto-detect uses the detected markers to select ROM, Trochanter, Toggling, or Monotest. '
+                  'Use the section below to reprocess historical ROM recordings.', window)
     hint.setObjectName('mutedLabel')
     hint.setWordWrap(True)
     layout.addWidget(hint)

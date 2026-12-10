@@ -82,7 +82,7 @@ def test_generic_nullable_measurement_status_does_not_assume_force_sensor():
     assert synchronization_status("best_effort_host_time_v1", {"values": {"temperature_C": 21.5}}) == "Software"
     assert synchronization_status("best_effort_host_time_v1", {"values": {"sensor_to_tracker_ms": None}}) == "Software"
     assert "—" in synchronization_status("atracsys_timestamp_correlated_v1", {"values": {"adc_age_at_exposure_us": None}})
-    assert "Fehler" in synchronization_status("simulation", {"error": "unavailable"})
+    assert "Error" in synchronization_status("simulation", {"error": "unavailable"})
 
 
 def test_incompatible_tracker_contract_fails_before_any_hook_is_applied():

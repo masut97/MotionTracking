@@ -294,6 +294,17 @@ class ObservedAdapter:
         self._close_fast()
         return self.adapter.disconnect()
 
+    def reload_geometries(self, paths):
+        # Native reload reconnects internally. Reopen the pose ring and reset
+        # stream health through the same path as the first connection.
+        if self.fast is None and not getattr(self.adapter, '_mapping_name', None):
+            return self.adapter.reload_geometries(paths)
+        try:
+            self.connect(paths)
+        except Exception as error:
+            return (str(error),)
+        return ()
+
     def drain_recording_frames(self):
         if self.fast is None:
             drain = getattr(self.adapter, 'drain_recording_frames', None)

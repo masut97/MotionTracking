@@ -26,7 +26,7 @@ def verify_mock(app):
                                  timeout=100, creationflags=FLAGS)
         result = Path(output) / "result.json"
         if process.returncode or not result.is_file() or not json.loads(result.read_text())["passed"]:
-            raise RuntimeError("Programm-Selbsttest fehlgeschlagen. Die bisherige Version bleibt aktiv.")
+            raise RuntimeError("The update failed its self-test. The current version is still active.")
     return {"passed": True}
 
 
@@ -61,7 +61,7 @@ class UpdateWorker(QThread):
 
     def run(self):
         try:
-            self.progress.emit("GitHub-Version wird geprüft …")
+            self.progress.emit("Checking GitHub…")
             release = latest_release(self.app)
             build = json.loads((self.app / "sync_extension/build.json").read_text())
             if build.get("source_revision") == release["revision"]:
@@ -69,9 +69,9 @@ class UpdateWorker(QThread):
                 return
             destination = Path(load_update_settings(self.app)["update_directory"])
             with tempfile.TemporaryDirectory(prefix="atracsys-download-") as directory:
-                self.progress.emit("Geprüftes Code-Paket wird heruntergeladen …")
+                self.progress.emit("Downloading verified update…")
                 archive, checksum = download_release(self.app, release, directory)
-                self.progress.emit("Neue Version wird separat installiert und getestet. Das kann einige Minuten dauern …")
+                self.progress.emit("Installing and testing the new version. This can take a few minutes…")
                 updated = install_update(self.app, archive, destination, checksum, release["revision"],
                                          verify_callback=verify_mock)
             switch_shortcut(updated)
@@ -84,9 +84,9 @@ class UpdateController:
     def __init__(self, window, layout):
         self.window, self.worker = window, None
         self.completed = False
-        self.button = QPushButton("Nach Updates suchen …", window)
+        self.button = QPushButton("Check for updates…", window)
         self.button.setObjectName("softwareUpdateButton")
-        self.status = QLabel("Updates ohne Anmeldung über GitHub; Messdaten und Kalibrierungen bleiben lokal.", window)
+        self.status = QLabel("Download updates from GitHub. Recordings and calibrations stay on this computer.", window)
         self.status.setWordWrap(True)
         layout.addWidget(self.button)
         layout.addWidget(self.status)
@@ -101,10 +101,10 @@ class UpdateController:
             return
         free = getattr(self.window, 'free_analysis_controller', None)
         if free is not None and free.busy():
-            QMessageBox.information(self.window, 'Update', 'Bitte die freie Zuordnung/Auswertung zuerst abschließen.')
+            QMessageBox.information(self.window, 'Update', 'Finish the current marker assignment or analysis first.')
             return
         if panel.testing or panel.pending is not None or (panel.group is not None and panel.group.recording) or self.window.recorder.stats().state != "Gestoppt":
-            QMessageBox.information(self.window, "Update", "Bitte zuerst die laufende Aufnahme oder Vorbereitung beenden.")
+            QMessageBox.information(self.window, "Update", "Stop recording or cancel preparation first.")
             return
         self.worker = UpdateWorker(Path(sys.executable).resolve().parent, self.window)
         self.completed = False
@@ -124,17 +124,17 @@ class UpdateController:
 
     def error(self, message):
         self.restore()
-        self.status.setText("Update fehlgeschlagen: " + message)
+        self.status.setText("Update failed: " + message)
         QMessageBox.warning(self.window, "Update", message)
 
     def done(self, updated):
         self.restore()
         if updated is None:
-            self.status.setText("Die neueste geprüfte Version ist bereits installiert.")
+            self.status.setText("The latest verified version is already installed.")
             return
-        self.status.setText("Update installiert; Desktop-Verknüpfung aktualisiert.")
-        answer = QMessageBox.question(self.window, "Update installiert",
-                                      "Die neue Version ist geprüft und die Desktop-Verknüpfung aktualisiert. Jetzt neu starten?")
+        self.status.setText("Update installed and desktop shortcut updated.")
+        answer = QMessageBox.question(self.window, "Update installed",
+                                      "The new version is ready. Restart now?")
         if answer == QMessageBox.StandardButton.Yes:
             subprocess.Popen([sys.executable, "--launch-after-exit", str(os.getpid()), updated], creationflags=FLAGS)
             self.window.close()

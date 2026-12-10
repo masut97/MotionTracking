@@ -113,7 +113,7 @@ def discover_camera(sdk_root):
                                  '-NoProfile', '-Command', ADAPTER_QUERY], capture_output=True,
                                 encoding='utf-8', errors='replace', timeout=20, creationflags=flags)
         if result.returncode:
-            raise RuntimeError('Ethernetanschlüsse konnten nicht für die Kameraerkennung gelesen werden.')
+            raise RuntimeError('Could not read Ethernet interfaces for camera discovery.')
         adapters = json.loads(result.stdout.strip() or '[]')
         targets, networks, local = scan_addresses(adapters)
         arp = subprocess.run([str(windows / 'arp.exe'), '-a'], capture_output=True,
@@ -125,7 +125,7 @@ def discover_camera(sdk_root):
         if not candidates:
             candidates = cached_addresses(config_path, networks, local)
         if not candidates:
-            raise RuntimeError('Keine erreichbare Kameraadresse am Ethernetanschluss gefunden. Kamera/PoE und die bestehende Netzwerkverbindung prüfen.')
+            raise RuntimeError('No reachable camera address found on Ethernet. Check camera power and the network connection.')
         interfaces = [{'address': address, 'port': 3509} for address in sorted(candidates, key=ipaddress.ip_address)]
         temporary = config_path.with_suffix('.json.tmp')
         with temporary.open('w', encoding='utf-8') as stream:

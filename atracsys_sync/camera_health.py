@@ -93,13 +93,13 @@ class GuardedAdapter:
         except self.timeout_error:
             self._observe_native_error()
             if self.health.snapshot()["stalled"]:
-                raise RuntimeError("Kamera liefert keine neuen Frames; Verbindung wird neu aufgebaut.") from None
+                raise RuntimeError("No new camera frames. Reconnecting…") from None
             raise
         if not self.health.observe(frame):
             self._observe_native_error()
             if self.health.snapshot()["stalled"]:
-                raise RuntimeError("Kameraframe bleibt stehen; Verbindung wird neu aufgebaut.")
-            raise self.timeout_error("Warte auf einen neuen Kameraframe")
+                raise RuntimeError("Camera frames stopped updating. Reconnecting…")
+            raise self.timeout_error("Waiting for a new camera frame")
         return frame
 
     def _observe_native_error(self):
@@ -156,7 +156,7 @@ class CameraGuard:
                     recorder._overflow_interval_open = True
                 gaps[-1]['last_observed_computer_monotonic_s'] = now
                 recorder._metadata['camera_data_incomplete'] = True
-            window._set_recording_message('Bildsegmentierungs-Overflow: Aufnahme bleibt offen, Messdaten fehlen.', 'error')
+            window._set_recording_message('Image segmentation overflow. Recording remains open while samples are missing.', 'error')
             return
         if getattr(recorder, '_overflow_interval_open', False):
             with recorder._lock:
@@ -176,7 +176,7 @@ class CameraGuard:
                   or time.monotonic() - last_sample >= STALL_SECONDS)
         if not failed:
             return
-        message = "Kameradaten unterbrochen. Teilaufnahme gespeichert; bitte nach Wiederverbindung neu starten."
+        message = "Camera data was interrupted. The partial recording was saved. Start again after reconnecting."
         recorder._camera_abort = True
         with recorder._lock:
             recorder._metadata["camera_stream_error"] = {"message": message, "health": health,

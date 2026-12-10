@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QGroupBox,
     QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton,
     QTabWidget, QToolButton, QVBoxLayout, QWidget)
 from .drag_drop_scope import install_drop_filters, owned_event_type
+from .status import display_script_name
 
 
 ROM_MODES = ("FE", "LB", "AR", "AS", "LS", "AC")
@@ -20,21 +21,41 @@ EXTRA_STYLE = """
 QTabWidget#workspaceTabs::pane {
     border: 1px solid #26364b; border-radius: 9px; background: #0b111a;
 }
+QWidget#markerStatusFooter {
+    background: #101925; border: 1px solid #26364b; border-radius: 9px;
+}
+QFrame#statusHeader QLabel, QFrame#recordingBar QLabel,
+QWidget#markerStatusFooter QLabel#sectionTitle, QWidget#markerStatusFooter QLabel#mutedLabel {
+    background: transparent;
+}
+QLabel#sectionTitle {
+    color: #b9cae0; font-size: 11px; font-weight: 700; padding: 2px 0;
+}
+QLabel#measurementStreamRate { color: #a5b9d1; padding: 1px 0; }
+QLabel#recordingDestination { color: #c3d0e1; padding: 1px 0; }
+QDialog#markerLearningDialog QListWidget {
+    background: #0b1420; border: 1px solid #30445e; border-radius: 7px;
+    padding: 4px; color: #e8eef7; outline: none;
+}
+QDialog#markerLearningDialog QListWidget::item { padding: 7px; }
+QDialog#markerLearningDialog QListWidget::item:selected { background: #204671; }
 QTabBar::tab {
     background: #101925; color: #9eafc4; border: 1px solid #26364b;
-    border-bottom: none; padding: 9px 22px; margin-right: 3px;
+    border-bottom: none; padding: 6px 16px; margin-right: 3px;
     border-top-left-radius: 7px; border-top-right-radius: 7px;
 }
 QTabBar::tab:selected { background: #182a3f; color: #ffffff; border-color: #3f638a; }
 QTabBar::tab:hover:!selected { background: #162235; color: #dfe8f4; }
 QToolButton#workspaceMenuButton, QToolButton#measurementMenuButton {
     background: #182538; border: 1px solid #30445e; border-radius: 7px;
-    padding: 7px 12px; color: #e8eef7;
+    padding: 5px 10px; color: #e8eef7;
 }
 QToolButton#workspaceMenuButton:hover, QToolButton#measurementMenuButton:hover {
     background: #23344c; border-color: #46698e;
 }
 QToolButton::menu-indicator { width: 0px; }
+QFrame#cameraToolbar QPushButton, QFrame#statusHeader QComboBox,
+QFrame#recordingBar QSpinBox { padding: 5px 8px; }
 QMenu { background: #111c2a; color: #e8eef7; border: 1px solid #30445e; padding: 5px; }
 QMenu::item { padding: 7px 24px 7px 10px; border-radius: 5px; }
 QMenu::item:selected { background: #276fd4; }
@@ -181,7 +202,7 @@ class _RetrospectiveController(QObject):
     def start(self, paths):
         free = getattr(self.window, 'free_analysis_controller', None)
         if free is not None and free.busy():
-            QMessageBox.information(self.window, 'Auswertung läuft', 'Bitte die freie Zuordnung/Auswertung zuerst abschließen.')
+            QMessageBox.information(self.window, 'Analysis in progress', 'Finish the current marker assignment or analysis first.')
             return
         if self.worker is not None and self.worker.isRunning():
             QMessageBox.information(
@@ -241,11 +262,11 @@ def _remove_layout(parent, target):
     return None
 
 
-def _tool_dropdown(toolbar):
+def _tool_dropdown(toolbar, learn_marker):
     layout = toolbar.layout()
     buttons = {button.text(): button for button in toolbar.findChildren(
         QPushButton, options=Qt.FindChildOption.FindDirectChildrenOnly)}
-    advanced = [buttons.get("STEP → JSON5"), buttons.get("Marker kalibrieren")]
+    advanced = [buttons.get("STEP → JSON5"), buttons.get("Calibrate marker")]
     advanced = [button for button in advanced if button is not None]
     if not advanced:
         return None
@@ -256,12 +277,13 @@ def _tool_dropdown(toolbar):
         action.triggered.connect(lambda _checked=False, source=button: source.click())
         layout.removeWidget(button)
         button.hide()
+    menu.addAction("Learn and manage markers …", learn_marker)
     tool = QToolButton(toolbar)
     tool.setObjectName("workspaceMenuButton")
     tool.setText("Tools  ▾")
     tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
     tool.setMenu(menu)
-    tool.setToolTip("Import or calibrate markers")
+    tool.setToolTip("Import, learn, or calibrate markers")
     layout.insertWidget(insertion, tool)
     return tool
 
@@ -282,19 +304,19 @@ def _measurement_dropdown(window, panel, tabs, tab_index):
     def update_label():
         selected = selected_rows()
         states = [panel.table.item(row_index, 1).text() for row_index in selected]
-        problem = any(state == "Fehler" or state.startswith("Datenlücke") for state in states)
+        problem = any(state == "Error" or state.startswith("Data gap") for state in states)
         suffix = " · Error" if problem else ""
-        button.setText(f"Messgeräte: {len(selected)}{suffix}  ▾")
-        details = [f"{panel.specs[row_index].name}: {panel.table.item(row_index, 1).text()}"
+        button.setText(f"Devices: {len(selected)}{suffix}  ▾")
+        details = [f"{display_script_name(panel.specs[row_index].name)}: {panel.table.item(row_index, 1).text()}"
                    for row_index in selected]
         button.setToolTip("\n".join(details) if details else "No devices selected")
-        tabs.setTabText(tab_index, f"Messgeräte ({len(selected)})")
+        tabs.setTabText(tab_index, f"Devices ({len(selected)})")
 
     def rebuild_menu():
         menu.clear()
         busy = not panel.table.isEnabled()
         for row_index, spec in enumerate(panel.specs):
-            action = QAction(spec.name, menu)
+            action = QAction(display_script_name(spec.name), menu)
             action.setCheckable(True)
             action.setChecked(panel.table.item(row_index, 0).checkState() == Qt.CheckState.Checked)
             action.setEnabled(not busy)
@@ -303,7 +325,7 @@ def _measurement_dropdown(window, panel, tabs, tab_index):
                     Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked))
             menu.addAction(action)
         menu.addSeparator()
-        manage = menu.addAction("Messgeräte verwalten …")
+        manage = menu.addAction("Manage devices…")
         manage.triggered.connect(lambda: tabs.setCurrentIndex(tab_index))
 
     menu.aboutToShow.connect(rebuild_menu)
@@ -318,6 +340,8 @@ def organize_window(window, panel):
     """Move existing widgets into three tabs without recreating their behavior."""
     central = window.centralWidget()
     outer = central.layout()
+    outer.setContentsMargins(10, 8, 10, 8)
+    outer.setSpacing(6)
     toolbar = window.findChild(QWidget, "cameraToolbar")
     recording_bar = window.findChild(QWidget, "recordingBar")
     if toolbar is None or recording_bar is None:
@@ -339,8 +363,8 @@ def organize_window(window, panel):
 
     live_page = QWidget(tabs)
     live_layout = QVBoxLayout(live_page)
-    live_layout.setContentsMargins(8, 8, 8, 8)
-    live_layout.setSpacing(8)
+    live_layout.setContentsMargins(6, 4, 6, 6)
+    live_layout.setSpacing(4)
     live_layout.addWidget(toolbar)
     live_layout.addWidget(window.camera_splitter, 1)
     tabs.addTab(live_page, "Live")
@@ -348,11 +372,11 @@ def organize_window(window, panel):
     devices_page = QWidget(tabs)
     devices_layout = QVBoxLayout(devices_page)
     devices_layout.setContentsMargins(8, 8, 8, 8)
-    panel.setTitle("VERBINDUNGEN UND ZEITABGLEICH")
+    panel.setTitle("CONNECTIONS AND TIMING")
     panel.setMaximumHeight(380)
     devices_layout.addWidget(panel)
     devices_layout.addStretch(1)
-    devices_index = tabs.addTab(devices_page, "Messgeräte")
+    devices_index = tabs.addTab(devices_page, "Devices")
 
     analysis_page = QWidget(tabs)
     analysis_layout = QVBoxLayout(analysis_page)
@@ -409,19 +433,23 @@ def organize_window(window, panel):
     retrospective_layout.addLayout(action_row)
     analysis_layout.addWidget(retrospective_group)
     analysis_layout.addStretch(1)
-    analysis_index = tabs.addTab(analysis_page, "Auswertung")
+    analysis_index = tabs.addTab(analysis_page, "Analysis")
 
     outer.addWidget(tabs, 1)
     marker_footer = QWidget(central)
     marker_footer.setObjectName("markerStatusFooter")
     footer_layout = QVBoxLayout(marker_footer)
-    footer_layout.setContentsMargins(8, 4, 8, 0)
+    footer_layout.setContentsMargins(10, 8, 10, 4)
     footer_layout.setSpacing(6)
     footer_layout.addLayout(marker_heading)
     footer_layout.addWidget(window.marker_scroll)
     outer.addWidget(marker_footer)
     window.marker_status_footer = marker_footer
-    _tool_dropdown(toolbar)
+    from .marker_learning_ui import MarkerLearning
+    from .instance_visibility import resize_marker_strip
+    window.marker_learning = MarkerLearning(window)
+    _tool_dropdown(toolbar, window.marker_learning.show)
+    resize_marker_strip(window)
     _measurement_dropdown(window, panel, tabs, devices_index)
     window.workspace_tabs = tabs
     from .zwick_ui import add_settings

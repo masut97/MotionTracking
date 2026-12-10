@@ -83,6 +83,8 @@ def _run(output):
         self._step_import_test=test_step_import(output/'synthetic_step_import',root,self)
         from .qt_event_self_test import run as test_qt_event_scope
         self._qt_event_test=test_qt_event_scope(output/'synthetic_qt_events')
+        from .marker_learning_self_test import run as test_marker_learning
+        self._marker_learning_test = test_marker_learning(self, output/'synthetic_marker_learning')
         self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         windows.append(self)
         self.record_name_edit.setText(recording_name)
@@ -92,7 +94,7 @@ def _run(output):
             self.script_panel.table.item(row, 0).setCheckState(Qt.CheckState.Checked if spec.simulated else Qt.CheckState.Unchecked)
         assert self.workspace_tabs.count() == 4
         tab_names = tuple(self.workspace_tabs.tabText(i).split(" (")[0] for i in range(4))
-        assert tab_names == ("Live", "Messgeräte", "Auswertung", "Einstellungen"), tab_names
+        assert tab_names == ("Live", "Devices", "Analysis", "Settings"), tab_names
         assert self.findChild(QPushButton, 'stopRecordingButton') is not None
         assert self.record_frequency_spin.lineEdit().isReadOnly() is False
         self.record_frequency_spin.lineEdit().setText('20')
@@ -101,7 +103,12 @@ def _run(output):
         measurement_menu = self.findChild(QToolButton, "measurementMenuButton")
         workspace_menu = self.findChild(QToolButton, "workspaceMenuButton")
         assert measurement_menu is not None and measurement_menu.menu() is not None
-        assert workspace_menu is not None and len(workspace_menu.menu().actions()) == 2
+        assert workspace_menu is not None
+        assert [action.text() for action in workspace_menu.menu().actions()] == [
+            'STEP → JSON5', 'Calibrate marker', 'Learn and manage markers …']
+        assert self.camera_fps_label.text().startswith('Camera ')
+        assert self.ui_fps_label.text().startswith('Preview ')
+        assert self.restore_markers_button.text() == 'Show hidden markers'
         assert self.findChild(QPushButton, "softwareUpdateButton") is not None
         from PySide6.QtWidgets import QCheckBox
         profiles = self.findChild(QCheckBox, "analysisProfilesToggle")
@@ -163,8 +170,8 @@ def _run(output):
         instances.reference.setCurrentIndex(instances.reference.findData(299))
         assert instances.value()['comparisons'][0]['target'] == '301:21'
         # Exercise the actual buttons, not only programmatically populated rows.
-        add_marker_button = next(b for b in instances.findChildren(QPushButton) if b.text() == 'Marker hinzufügen')
-        add_pair_button = next(b for b in instances.findChildren(QPushButton) if b.text() == 'Vergleich hinzufügen')
+        add_marker_button = next(b for b in instances.findChildren(QPushButton) if b.text() == 'Add marker')
+        add_pair_button = next(b for b in instances.findChildren(QPushButton) if b.text() == 'Add comparison')
         add_marker_button.click()  # all visible markers are already listed
         assert instances.markers.rowCount() == 5
         assert instances.reference.currentData() == 299
@@ -290,10 +297,10 @@ def _run(output):
             second_name = recording_name + "_second"
             self.record_name_edit.setText(second_name)
             self._start_recording("ui")
-            assert self.record_button.text() == "Aufnahme starten"
+            assert self.record_button.text() == "Start recording"
             assert not self.record_button.isEnabled()
             assert self.stop_record_button.isEnabled()
-            assert "Fehler" not in measurement_menu.text()
+            assert "Error" not in measurement_menu.text()
             second_deadline = time.monotonic() + 16
 
             def finish_second():
@@ -334,6 +341,12 @@ def _run(output):
             self._sync_marker_cards(states+(sibling,))
             assert first.identity_key in self._marker_cards
             assert sibling.identity_key in self._marker_cards
+            self.marker_status_footer.layout().activate()
+            assert self.marker_scroll.height() >= self.marker_layout.sizeHint().height()
+            card = self._marker_cards[first.identity_key]
+            hide = card.findChild(QPushButton, 'removeButton')
+            viewport = self.marker_scroll.viewport()
+            assert hide.mapTo(viewport, QPoint(0, hide.height())).y() <= viewport.height()
             self._remove_marker(first.identity_key)
             self._sync_marker_cards(states+(sibling,))
             assert first.identity_key not in self._marker_cards
@@ -537,6 +550,7 @@ def _run(output):
         report = {"passed": True, "frames": tracker_metadata["frame_count"], "marker_rows": len(tracker_rows),
                   "step_import":windows[0]._step_import_test,
                   "qt_event_scope":windows[0]._qt_event_test,
+                  "marker_learning": windows[0]._marker_learning_test,
                   "joint_measurement_synthetic_test": joint_report,
                   "script_count": len(manifest["scripts"]), "frequency_hz": 20,
                   "exact_reference_timestamps": True, "hardware_synchronized": False,

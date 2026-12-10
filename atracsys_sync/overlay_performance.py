@@ -73,6 +73,13 @@ def install(view_class=None):
         def set_frame(self, *args, **kwargs):
             # Some backends may reuse the same writable image buffer.
             self._outline_radius_cache = None
+            # Suppress normal brightness telemetry in the live panes.
+            message = args[3] if len(args) > 3 else kwargs.get('message')
+            if isinstance(message, str) and message.startswith(('Aktiv (', 'Active (')):
+                if len(args) > 3:
+                    args = (*args[:3], '', *args[4:])
+                else:
+                    kwargs['message'] = ''
             return original_set_frame(self, *args, **kwargs)
         view_class.set_frame = set_frame
     view_class._fast_outline_installed = True

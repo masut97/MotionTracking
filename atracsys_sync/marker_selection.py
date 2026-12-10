@@ -22,7 +22,7 @@ def selection_choices(visible, preferred=False):
     for geometry, instances in groups.items():
         count = getattr(visible, 'instance_counts', {}).get(geometry, len(instances))
         if len(instances) == 1 and count == 1:
-            choices[geometry] = f'Marker {geometry} · eindeutig je Bild · Tracking-ID darf wechseln'
+            choices[geometry] = f'Marker {geometry} · one per frame · tracking ID may change'
         elif preferred:
             choices.update(instances)
     return choices
@@ -35,7 +35,7 @@ def csv_marker_choices(path):
     with open(path, encoding='utf-8-sig', newline='') as stream:
         reader = csv.DictReader(stream)
         if not {'geometry_id', 'frame_counter'} <= set(reader.fieldnames or ()):
-            raise ValueError('Eine Marker-Aufnahme mit geometry_id und frame_counter wählen.')
+            raise ValueError('Choose a marker recording with geometry_id and frame_counter.')
         previous = None
         for row in reader:
             # Frame keys include the recorded timestamp to distinguish counter
@@ -61,9 +61,9 @@ def csv_marker_choices(path):
             result[geometry] = f'Marker {geometry}'
         else:
             for identity in sorted(identities):
-                result[identity] = f'Instanz {identity}'
+                result[identity] = f'Instance {identity}'
     if len(result) > 128:
-        raise ValueError('Mehr als 128 Instanz-IDs in dieser Aufnahme. Mehrfach vorkommende Geometrien mit wechselnden Tracking-IDs können nicht dauerhaft identifiziert werden.')
+        raise ValueError('This recording contains more than 128 instance IDs. Tracking IDs that change across frames cannot identify repeated geometries reliably.')
     return result
 def visible_marker_choices(window):
     if not window.status_store.get().connected:
@@ -72,10 +72,15 @@ def visible_marker_choices(window):
     states = states.values() if isinstance(states, dict) else states
     dismissed = getattr(window, '_dismissed_geometry_ids', set())
     dismissed_instances = getattr(window, '_dismissed_markers', set())
+    learning = getattr(window, 'marker_learning', None)
+    learned = learning.markers if learning is not None else {}
     result = MarkerChoices()
     for state in states:
         pose = state.pose
         if not state.visible or state.age_ms() > 500 or not pose.valid:
+            continue
+        if (pose.geometry_id in getattr(learning, 'disabled', ())
+                or not learned.get(pose.geometry_id, ('', True))[1]):
             continue
         geometry = str(pose.geometry_id)
         result.instance_counts[geometry] = result.instance_counts.get(geometry, 0) + 1

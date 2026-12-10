@@ -103,7 +103,7 @@ def test_direct_geometry_still_uses_existing_parser(tmp_path):
 def test_ambiguous_spherical_parent_and_child_without_metadata_is_rejected(tmp_path):
     m=Model();m.representation(10);m.representation(20);m.sphere(10);m.sphere(20)
     m.edge(10,20,matrix(),matrix(),metadata=False)
-    with pytest.raises(ValueError,match='nicht eindeutig'):run(tmp_path,m)
+    with pytest.raises(ValueError,match='assembly direction'):run(tmp_path,m)
 
 
 def test_nested_assembly_without_direction_metadata_is_not_silently_flattened(tmp_path):
@@ -111,14 +111,14 @@ def test_nested_assembly_without_direction_metadata_is_not_silently_flattened(tm
     for i in (10,20,30):m.representation(i)
     m.sphere(30);m.edge(10,20,matrix((100,0,0)),matrix(),metadata=False)
     m.edge(20,30,matrix(),matrix(),metadata=False)
-    with pytest.raises(ValueError,match='hierarchie'):run(tmp_path,m)
+    with pytest.raises(ValueError,match='hierarchy'):run(tmp_path,m)
 
 
 def test_cyclic_and_disconnected_assemblies_are_rejected(tmp_path):
     m=Model()
     for i in (10,20):m.representation(i)
     m.sphere(20);m.edge(10,20,matrix(),matrix());m.edge(20,10,matrix(),matrix())
-    with pytest.raises(ValueError,match='zyklische'):run(tmp_path,m)
+    with pytest.raises(ValueError,match='cyclic'):run(tmp_path,m)
 
 
 def test_product_metadata_disambiguates_parent_with_its_own_spherical_geometry(tmp_path):
@@ -131,10 +131,10 @@ def test_product_metadata_disambiguates_parent_with_its_own_spherical_geometry(t
 def test_unassigned_coordinate_frames_are_not_guessed(tmp_path):
     m=Model();m.representation(10);m.representation(20);m.sphere(20)
     m.edge(10,20,matrix(),matrix());m.references[20]=()
-    with pytest.raises(ValueError,match='Bezugssysteme'):run(tmp_path,m)
+    with pytest.raises(ValueError,match='reference frames'):run(tmp_path,m)
 
 
 def test_invalid_spherical_coordinates_are_rejected(tmp_path):
     m=Model();m.representation(10);m.representation(20);m.sphere(20,(np.nan,0,0))
     m.edge(10,20,matrix(),matrix())
-    with pytest.raises(ValueError,match='Kugelkoordinaten'):run(tmp_path,m)
+    with pytest.raises(ValueError,match='sphere coordinates'):run(tmp_path,m)

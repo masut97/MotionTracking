@@ -6,8 +6,18 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from atracsys_sync.fiducial_export import FiducialSession, observation_rows
+from atracsys_sync.fiducial_export import FiducialSession, ObservedAdapter, observation_rows
 
+
+def test_native_geometry_reload_uses_wrapped_connect_and_replaces_ring():
+    events = []
+    old_ring = NS(close=lambda: events.append('closed'))
+    adapter = NS(_mapping_name='native-test', connect=lambda paths: events.append(tuple(paths)))
+    observed = ObservedAdapter(adapter, None)
+    observed.fast = NS(close=old_ring.close)
+    assert observed.reload_geometries(('geometry1000.json5',)) == ()
+    assert events == ['closed', ('geometry1000.json5',)]
+    assert observed.fast is None
 
 def marker(geometry=351, tracking=7, shift=(10., 20., 1000.), mask=3):
     return NS(geometry_id=geometry, tracking_id=tracking, presence_mask=mask,

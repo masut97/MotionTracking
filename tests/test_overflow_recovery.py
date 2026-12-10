@@ -46,7 +46,7 @@ def test_overflow_does_not_mask_dead_or_reconnecting_bridge(failure):
     if failure=='dead':process.poll=lambda:1
     if failure=='reconnecting':header.state=3
     if failure=='other_error':header.reserved0=0
-    with pytest.raises(RuntimeError,match='Verbindung'):adapter.read_frame()
+    with pytest.raises(RuntimeError,match='Reconnecting'):adapter.read_frame()
 
 
 def test_good_frame_clears_overflow_without_new_epoch():

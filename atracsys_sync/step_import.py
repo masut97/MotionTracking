@@ -73,28 +73,28 @@ def extract(path, api, direct_extract):
             elif not a:
                 unresolved=True
                 continue
-            else: raise api.StepGeometryError('STEP-Baugruppenrichtung ist nicht eindeutig; keine Geometrie erzeugt.')
+            else: raise api.StepGeometryError('Could not determine the STEP assembly direction.')
         first,second=model.item_transformation(transform_id)
         forward=first in members(parent) and second in members(child)
         reverse=second in members(parent) and first in members(child)
         if forward==reverse:
-            raise api.StepGeometryError('STEP-Bezugssysteme lassen sich nicht eindeutig Teil und Baugruppe zuordnen.')
+            raise api.StepGeometryError('Could not match the STEP reference frames to the part and assembly.')
         parent_frame,child_frame=(first,second) if forward else (second,first)
         transform=model.placement(parent_frame)@np.linalg.inv(model.placement(child_frame))
         edges.setdefault(parent,[]).append((child,transform))
         children.add(child)
     if not edges: return direct_extract(path)
     if unresolved:
-        raise api.StepGeometryError('STEP-Baugruppenhierarchie ohne eindeutige Eltern-Kind-Zuordnung; bitte vollstaendige Baugruppe exportieren.')
+        raise api.StepGeometryError('STEP assembly hierarchy is ambiguous. Export the complete assembly.')
     roots=set(edges)-children
     if len(roots)!=1:
-        raise api.StepGeometryError('STEP enthält mehrere unabhängige oder zyklische Baugruppen; bitte eine Baugruppe exportieren.')
+        raise api.StepGeometryError('STEP contains multiple independent or cyclic assemblies. Export a single assembly.')
     named={rep for rep,name in model.shape_representation_names().items()
            if any(token in name.casefold() for token in api._FIDUCIAL_NAMES)}
     scale=api._length_scale_to_mm(text)
     spheres=[];visited=set()
     def visit(rep,transform,stack):
-        if rep in stack: raise api.StepGeometryError('Zyklische STEP-Baugruppe erkannt.')
+        if rep in stack: raise api.StepGeometryError('Cyclic STEP assembly detected.')
         visited.add(rep)
         if not named or _aliases(model,rep)&named:
             for entity in sorted(sphere_ids(rep)):
@@ -102,13 +102,13 @@ def extract(path, api, direct_extract):
                 local=model.placement(placement)[:3,3]
                 center=transform[:3,:3]@local+transform[:3,3]
                 if not np.isfinite(center).all() or not np.isfinite(radius) or radius<=0:
-                    raise api.StepGeometryError('Ungültige Kugelkoordinaten im STEP.')
+                    raise api.StepGeometryError('Invalid sphere coordinates in the STEP file.')
                 spheres.append(api.SphereCentre(tuple(float(v*scale) for v in center),float(radius*scale),entity))
         for child,local in edges.get(rep,()): visit(child,transform@local,stack|{rep})
     visit(next(iter(roots)),np.eye(4),set())
     if set(edges)-visited:
-        raise api.StepGeometryError('Nicht erreichbare STEP-Baugruppenbeziehungen; keine Geometrie erzeugt.')
-    if not spheres: raise api.StepGeometryError('Keine Kugelmittelpunkte in den STEP-Baugruppen gefunden.')
+        raise api.StepGeometryError('Some STEP assembly relationships are unreachable.')
+    if not spheres: raise api.StepGeometryError('No sphere centers found in the STEP assembly.')
     return api.StepExtraction(path.resolve(),api._deduplicate_spheres(spheres),scale,True)
 
 

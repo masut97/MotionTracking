@@ -29,55 +29,55 @@ class ProfileDialog(QDialog):
         self.analysis = backend(root)
         self.visible_choices = visible_choices
         self.choice_snapshot = selection_choices(visible_choices()) if visible_choices is not None else None
-        self.setWindowTitle('Freie Markerzuordnung')
+        self.setWindowTitle('Custom marker setup')
         self.resize(1000, 770)
         layout = QVBoxLayout(self)
-        explanation = QLabel('Marker frei benennen und Vergleiche definieren. „Ziel relativ zu Basis“ entfernt die Bewegung der Basis; '
-                             'der Referenzmarker bestimmt die Ausgabeachsen. Für eine einzelne Instanz je Geometrie die Geometrie-ID verwenden: '
-                             'Tracking-IDs können bei jedem Bild wechseln. Mehrere gleichartige Marker werden nicht automatisch gleichgesetzt. '
-                             'Ein physischer Austausch von Markern gleicher Geometrie ist damit nicht erkennbar.')
+        explanation = QLabel('Name markers and choose what to compare. Each target is measured relative to its base. '
+                             'The reference marker defines the output axes. Use a geometry ID when exactly one instance is present. '
+                             'Tracking IDs can change between frames. Select a specific instance if several markers share the same geometry. '
+                             'Swapping two physical markers of identical geometry may be undetectable.')
         explanation.setWordWrap(True); layout.addWidget(explanation)
         form = QFormLayout()
-        self.name = QLineEdit('Freies Messprofil'); self.name.setMaxLength(80)
+        self.name = QLineEdit('Custom measurement profile'); self.name.setMaxLength(80)
         self.reference = QComboBox()
         self.baseline = QDoubleSpinBox(); self.baseline.setRange(0, 300); self.baseline.setDecimals(2)
         self.baseline.setValue(1.); self.baseline.setSuffix(' s')
-        self.baseline.setToolTip('Mittelwert ab dem ersten vollständigen Sample. 0 s = erstes vollständiges Sample.')
-        form.addRow('Profilname', self.name); form.addRow('Referenzmarker / Ausgabeachsen', self.reference)
-        form.addRow('Baseline vor der Bewegung', self.baseline); layout.addLayout(form)
-        layout.addWidget(QLabel('1 · Marker-IDs und frei wählbare Namen'))
+        self.baseline.setToolTip('Average from the first complete sample. Use 0 s for the first complete sample.')
+        form.addRow('Profile name', self.name); form.addRow('Reference marker / output axes', self.reference)
+        form.addRow('Baseline before motion', self.baseline); layout.addLayout(form)
+        layout.addWidget(QLabel('Markers'))
         self.markers = QTableWidget(0, 2); self.markers.setObjectName('freeMarkerTable')
-        self.markers.setHorizontalHeaderLabels(['Geometrie / Instanz', 'Name / Bedeutung'])
+        self.markers.setHorizontalHeaderLabels(['Geometry / instance', 'Name / role'])
         self.markers.setColumnWidth(0, 470)
         self.markers.horizontalHeader().setStretchLastSection(True)
         self.markers.setMaximumHeight(175); layout.addWidget(self.markers)
         row = QHBoxLayout()
-        self._button(row, 'Marker hinzufügen', self.add_marker)
-        self._button(row, 'Markierte Marker entfernen', lambda: self.remove_rows(self.markers))
-        self._button(row, 'IDs aus CSV übernehmen …', self.ids_from_csv)
+        self._button(row, 'Add marker', self.add_marker)
+        self._button(row, 'Remove selected markers', lambda: self.remove_rows(self.markers))
+        self._button(row, 'Read IDs from CSV…', self.ids_from_csv)
         if self.visible_choices is not None:
             row.addStretch(1); layout.addLayout(row)
             row = QHBoxLayout()
-            self._button(row, 'Sichtbare Instanzen übernehmen', self.use_visible)
-            self._button(row, 'Eindeutige Geometrien verwenden', self.use_unique_geometries)
+            self._button(row, 'Use visible instances', self.use_visible)
+            self._button(row, 'Use unique geometry IDs', self.use_unique_geometries)
         row.addStretch(1); layout.addLayout(row)
-        layout.addWidget(QLabel('2 · Vergleiche: Ziel relativ zu Basis (beliebig viele, maximal 32)'))
+        layout.addWidget(QLabel('Comparisons · target relative to base'))
         self.pairs = QTableWidget(0, 5); self.pairs.setObjectName('freeComparisonTable')
-        self.pairs.setHorizontalHeaderLabels(['Vergleichsname', 'Basis', 'Ziel', 'Ausgabegrößen', 'Rotationsachse X Y Z'])
+        self.pairs.setHorizontalHeaderLabels(['Comparison name', 'Base', 'Target', 'Outputs', 'Rotation axis X Y Z'])
         self.pairs.setColumnWidth(0, 170); self.pairs.setColumnWidth(1, 160)
         self.pairs.setColumnWidth(2, 160); self.pairs.setColumnWidth(3, 210)
         self.pairs.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.pairs, 1)
         row = QHBoxLayout()
-        self._button(row, 'Vergleich hinzufügen', self.add_pair)
-        self._button(row, 'Markierte Vergleiche entfernen', lambda: self.remove_rows(self.pairs))
-        self._button(row, 'Profil laden …', self.import_profile)
-        self._button(row, 'Profil exportieren …', self.export_profile)
+        self._button(row, 'Add comparison', self.add_pair)
+        self._button(row, 'Remove selected comparisons', lambda: self.remove_rows(self.pairs))
+        self._button(row, 'Load profile …', self.import_profile)
+        self._button(row, 'Export profile …', self.export_profile)
         layout.addLayout(row)
         self.error = QLabel(); self.error.setWordWrap(True); self.error.setStyleSheet('color:#ef9b9b')
         layout.addWidget(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setText('Speichern und freien Modus auswählen')
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText('Save and use this profile')
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); layout.addWidget(buttons)
         self.markers.itemChanged.connect(self.refresh_choices)
         if profile:
@@ -104,7 +104,7 @@ class ProfileDialog(QDialog):
         finally:
             self.markers.blockSignals(False)
         self.refresh_choices()
-        self.error.setText('Geometrie-ID = genau eine Instanz je Bild. Bei mehreren Instanzen ist eine ausdrückliche Auswahl erforderlich; keine automatische Ersatzzuordnung.')
+        self.error.setText('A geometry ID requires exactly one matching instance per frame. Choose a specific instance when several are present.')
 
     def use_unique_geometries(self):
         self.choice_snapshot = selection_choices(self.visible_choices())
@@ -114,7 +114,7 @@ class ProfileDialog(QDialog):
             if ':' in key and geometry in self.choice_snapshot:
                 self.change_selector(row, geometry)
         self.refresh_choices()
-        self.error.setText('Eindeutige Geometrien umgestellt. Namen, Referenz und Vergleiche bleiben erhalten. Mehrfach vorkommende Geometrien wurden nicht ersetzt.')
+        self.error.setText('Switched unique geometries to geometry IDs. Names, reference, and comparisons were retained.')
 
     def change_selector(self, row, new_key):
         old_key = self.markers.item(row, 0).text().strip()
@@ -125,7 +125,7 @@ class ProfileDialog(QDialog):
             return key.split(':')[0] == new_key.split(':')[0] and (key == new_key or ':' not in key or ':' not in new_key)
         if any(r != row and overlaps(self.markers.item(r, 0).text().strip())
                for r in range(self.markers.rowCount())):
-            self.error.setText('Diese Zuordnung wird bereits von einem anderen Marker verwendet.')
+            self.error.setText('Another marker is already using this assignment.')
             self.update_source_choices()
             return
         combos = [self.reference] + [self.pairs.cellWidget(r, c)
@@ -161,7 +161,7 @@ class ProfileDialog(QDialog):
             for key, label in self.choice_snapshot.items():
                 combo.addItem(f'{label} ({key})', key)
             if combo.findData(selected) < 0:
-                combo.addItem(f'Nicht verfügbar · {selected}', selected)
+                combo.addItem(f'Unavailable · {selected}', selected)
                 combo.model().item(combo.count()-1).setEnabled(False)
             combo.setCurrentIndex(combo.findData(selected))
             combo.blockSignals(False)
@@ -197,10 +197,10 @@ class ProfileDialog(QDialog):
         available = {key: label for key, label in visible.items() if key not in existing and not any(
             key.split(':')[0] == old.split(':')[0] and (':' not in key or ':' not in old) for old in existing)}
         if not available:
-            self.error.setText('Alle aktuell sichtbaren Instanzen sind bereits in der Markerliste. Unten „Vergleich hinzufügen“ wählen.')
+            self.error.setText('All visible instances are already listed. Select Add comparison below.')
             return
         labels = [f'{label} ({key})' for key, label in available.items()]
-        selected, accepted = QInputDialog.getItem(self, 'Sichtbaren Marker hinzufügen', 'Instanz', labels, 0, False)
+        selected, accepted = QInputDialog.getItem(self, 'Add visible marker', 'Instance', labels, 0, False)
         if accepted:
             key = list(available)[labels.index(selected)]
             self.choice_snapshot = selection_choices(self.visible_choices())
@@ -221,7 +221,7 @@ class ProfileDialog(QDialog):
             if not key or not second.text().strip():
                 continue
             if key in result:
-                raise ValueError('Marker-IDs dürfen nicht doppelt vorkommen.')
+                raise ValueError('Marker IDs must be unique.')
             result[key] = second.text().strip()
         return result
 
@@ -234,7 +234,7 @@ class ProfileDialog(QDialog):
             self.error.setText(str(error))
             return
         combo.blockSignals(True)
-        combo.clear(); combo.addItem('Bitte wählen', None)
+        combo.clear(); combo.addItem('Select…', None)
         for key, label in names.items():
             try:
                 selector = self.analysis.marker_selector(key)
@@ -244,7 +244,7 @@ class ProfileDialog(QDialog):
                 combo.addItem(f'{label} ({key})', selector)
                 combo.setItemData(combo.count()-1, f'{label} ({key})', Qt.ItemDataRole.ToolTipRole)
         if previous is not None and combo.findData(previous) < 0:
-            combo.addItem(f'Nicht verfügbar · {names.get(str(previous), previous)} ({previous})', previous)
+            combo.addItem(f'Unavailable · {names.get(str(previous), previous)} ({previous})', previous)
             combo.model().item(combo.count()-1).setEnabled(False)
         selected = combo.findData(previous)
         combo.setCurrentIndex(max(0, selected))
@@ -268,19 +268,19 @@ class ProfileDialog(QDialog):
         value = value or {}
         row = self.pairs.rowCount()
         if row >= 32:
-            self.error.setText('Maximal 32 Vergleiche.'); return
+            self.error.setText('Up to 32 comparisons are supported.'); return
         self.pairs.insertRow(row)
         self.pairs.setItem(row, 0, QTableWidgetItem(value.get('name', f'Vergleich {row+1}')))
         for col, key in ((1, 'anchor'), (2, 'target')):
             combo = QComboBox(); self.fill_choice(combo, value.get(key)); self.pairs.setCellWidget(row, col, combo)
         quantities = QWidget(); box = QVBoxLayout(quantities); box.setContentsMargins(4, 4, 4, 4)
-        names = ['X-Verschiebung', 'Y-Verschiebung', 'Z-Verschiebung', 'Abstand zur Baseline', 'Weg (kumulativ)', 'Rotation um gewählte Achse', 'Gesamtrotation (0–180°)']
+        names = ['X-Verschiebung', 'Y-Verschiebung', 'Z-Verschiebung', 'Distance from baseline', 'Cumulative travel', 'Rotation about selected axis', 'Total rotation (0–180°)']
         for key, label in zip(self.analysis.OUTPUTS, names):
             check = QCheckBox(label); check.setProperty('quantity', key)
             check.setChecked(key in value.get('outputs', list(self.analysis.OUTPUTS))); box.addWidget(check)
         self.pairs.setCellWidget(row, 3, quantities); self.pairs.setRowHeight(row, 210)
         axis_item = QTableWidgetItem(' '.join(f'{v:g}' for v in value.get('axis', [0, 0, 1])))
-        axis_item.setToolTip('Drei Zahlen mit Leerzeichen: 1 0 0 = X, 0 1 0 = Y, 0 0 1 = Z. Eigene Richtungen werden normiert.')
+        axis_item.setToolTip('Enter three space-separated numbers. Use 1 0 0 for X, 0 1 0 for Y, or 0 0 1 for Z.')
         self.pairs.setItem(row, 4, axis_item)
 
     def value(self):
@@ -290,7 +290,7 @@ class ProfileDialog(QDialog):
             for row in range(self.pairs.rowCount()):
                 used.extend(self.pairs.cellWidget(row, col).currentData() for col in (1, 2))
             if any(str(key) not in visible for key in used):
-                raise ValueError('Eine gewählte Instanz ist nicht mehr sichtbar. Sichtbare Instanzen übernehmen und Zuordnung prüfen.')
+                raise ValueError('A selected instance is no longer visible. Refresh the visible instances and check the assignment.')
         pairs = []
         for row in range(self.pairs.rowCount()):
             name = self.pairs.item(row, 0).text()
@@ -328,7 +328,7 @@ class ProfileDialog(QDialog):
         self.update_source_choices()
 
     def ids_from_csv(self):
-        path, _ = QFileDialog.getOpenFileName(self, 'Marker-IDs aus Aufnahme übernehmen', '', 'CSV (*.csv)')
+        path, _ = QFileDialog.getOpenFileName(self, 'Read marker IDs from recording', '', 'CSV (*.csv)')
         if path:
             try:
                 self.apply_csv_choices(csv_marker_choices(path))
@@ -352,7 +352,7 @@ class ProfileDialog(QDialog):
         self.refresh_choices()
 
     def import_profile(self):
-        path, _ = QFileDialog.getOpenFileName(self, 'Profil laden', '', 'JSON (*.json)')
+        path, _ = QFileDialog.getOpenFileName(self, 'Load profile', '', 'JSON (*.json)')
         if path:
             try:
                 self.set_profile(self.analysis.load_profile(path)); self.error.clear()
@@ -362,7 +362,7 @@ class ProfileDialog(QDialog):
     def export_profile(self):
         try:
             profile = self.value()
-            path, _ = QFileDialog.getSaveFileName(self, 'Profil exportieren', 'profile.free-profile.json', 'Messprofil (*.free-profile.json)')
+            path, _ = QFileDialog.getSaveFileName(self, 'Export profile', 'profile.free-profile.json', 'Measurement profile (*.free-profile.json)')
             if path:
                 if not path.lower().endswith('.free-profile.json'):
                     path += '.free-profile.json'
@@ -395,8 +395,8 @@ class AnalysisWorker(QThread):
 class FreeAnalysisController(QObject):
     def __init__(self, window, row):
         super().__init__(window); self.window = window; self.worker = None; self.editing = False
-        self.profile_button = QPushButton('Freie Zuordnung …', window); self.profile_button.setObjectName('freeAnalysisSetupButton')
-        self.csv_button = QPushButton('CSV frei auswerten …', window); self.csv_button.setObjectName('freeAnalysisCsvButton')
+        self.profile_button = QPushButton('Custom marker setup…', window); self.profile_button.setObjectName('freeAnalysisSetupButton')
+        self.csv_button = QPushButton('Analyze CSV with custom profile…', window); self.csv_button.setObjectName('freeAnalysisCsvButton')
         row.addWidget(self.profile_button); row.addWidget(self.csv_button)
         self.profile_button.clicked.connect(self.edit_profile); self.csv_button.clicked.connect(self.evaluate_csv)
         self.timer = QTimer(self); self.timer.setInterval(500); self.timer.timeout.connect(self.refresh); self.timer.start()
@@ -424,7 +424,7 @@ class FreeAnalysisController(QObject):
         try:
             profile = analysis.load_profile() if analysis.PROFILE_PATH.exists() else None
         except Exception as error:
-            QMessageBox.warning(self.window, 'Profil konnte nicht geladen werden', str(error)+'\nEin neues Profil kann erstellt oder importiert werden. Die bisherige Datei bleibt bis zum Speichern erhalten.')
+            QMessageBox.warning(self.window, 'Could not load profile', str(error)+'\nCreate or import a profile. The previous file is retained until you save.')
             profile = None
         self.editing = True
         try:
@@ -448,13 +448,13 @@ class FreeAnalysisController(QObject):
         try:
             profile = backend(self.window.project_root).load_profile()
         except Exception as error:
-            QMessageBox.information(self.window, 'Zuerst freie Zuordnung speichern', str(error)); return
-        path, _ = QFileDialog.getOpenFileName(self.window, 'Aufnahme frei auswerten', '', 'CSV (*.csv)')
+            QMessageBox.information(self.window, 'Save a custom profile first', str(error)); return
+        path, _ = QFileDialog.getOpenFileName(self.window, 'Analyze recording with custom profile', '', 'CSV (*.csv)')
         if not path:
             return
         self.worker = AnalysisWorker(self.window.project_root, Path(path), profile, self)
         self.worker.succeeded.connect(lambda result: QDesktopServices.openUrl(QUrl.fromLocalFile(str(result))))
-        self.worker.failed.connect(lambda message: QMessageBox.critical(self.window, 'Freie Auswertung fehlgeschlagen', message))
+        self.worker.failed.connect(lambda message: QMessageBox.critical(self.window, 'Custom analysis failed', message))
         self.worker.finished.connect(self.worker.deleteLater)
         self.worker.finished.connect(self.finished)
         self.worker.start(); self.refresh()

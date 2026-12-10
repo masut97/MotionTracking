@@ -15,12 +15,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFi
 
 from .protocol import ScriptSpec, hardware_requirement
 from .runner import ScriptGroup
-from .status import format_values, synchronization_status
+from .status import display_script_name, display_source_state, format_values, synchronization_status
 
 
 class ScriptPanel(QGroupBox):
     def __init__(self, window, original_start):
-        super().__init__("MESSSKRIPTE · GEMEINSAM STARTEN / GETRENNT SPEICHERN", window)
+        super().__init__("MEASUREMENT SCRIPTS", window)
         self.window = window
         self.original_start = original_start
         self.root = Path(window.project_root)
@@ -42,17 +42,17 @@ class ScriptPanel(QGroupBox):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
         toolbar = QHBoxLayout()
-        self.import_button = QPushButton("Skript importieren …")
-        self.config_button = QPushButton("Einstellungen …")
-        self.test_button = QPushButton("Verbindung testen")
-        self.details_button = QPushButton("Details …")
-        self.help_button = QPushButton("Anleitung")
+        self.import_button = QPushButton("Import script…")
+        self.config_button = QPushButton("Settings…")
+        self.test_button = QPushButton("Test connection")
+        self.details_button = QPushButton("Details…")
+        self.help_button = QPushButton("Help")
         for button in (self.import_button, self.config_button, self.test_button, self.details_button, self.help_button):
             toolbar.addWidget(button)
         toolbar.addStretch()
         layout.addLayout(toolbar)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Auswahl / Messskript", "Verbindung", "Datenrate", "Letzter Wert", "Synchronisierung"])
+        self.table.setHorizontalHeaderLabels(["Measurement script", "Connection", "Data rate", "Latest value", "Synchronization"])
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -61,7 +61,7 @@ class ScriptPanel(QGroupBox):
         self.table.setMinimumHeight(100)
         self.table.setMaximumHeight(220)
         layout.addWidget(self.table)
-        self.message = QLabel("Messskripte auswählen. Ohne Trigger wird die gemessene Software-Zeitabweichung gespeichert.")
+        self.message = QLabel("Select the sources to record alongside the tracker. Software timing offsets are saved.")
         self.message.setWordWrap(True)
         self.message.setStyleSheet("color: #edb55e; padding: 2px;")
         layout.addWidget(self.message)
@@ -90,7 +90,7 @@ class ScriptPanel(QGroupBox):
         self.table.setRowCount(len(self.specs))
         self.table.setMinimumHeight(min(220, 40 + 36 * len(self.specs)))
         for row, spec in enumerate(self.specs):
-            item = QTableWidgetItem(spec.name)
+            item = QTableWidgetItem(display_script_name(spec.name))
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             checked = self.settings.get(spec.path.name, {}).get("selected", False)
             item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
@@ -99,16 +99,16 @@ class ScriptPanel(QGroupBox):
             if spec.simulated:
                 sync_text = "Simulation"
             elif spec.sync_mode == "best_effort_host_time_v1":
-                sync_text = "Software-Zeitabgleich"
+                sync_text = "Software sync"
             elif spec.sync_mode == "atracsys_timestamp_correlated_v1":
-                sync_text = "Zeitabstand messbar"
+                sync_text = "Timing offset available"
             else:
-                sync_text = "Hardware-Kopplung fehlt"
-            for column, text in enumerate(["Nicht getestet", "—", "—", sync_text], 1):
+                sync_text = "Hardware trigger unavailable"
+            for column, text in enumerate(["Not tested", "—", "—", sync_text], 1):
                 self.table.setItem(row, column, QTableWidgetItem(text))
         self.table.blockSignals(False)
         if errors:
-            self.message.setText("Nicht geladen: " + " | ".join(errors))
+            self.message.setText("Could not load: " + " | ".join(errors))
         refresh = getattr(self, "overview_refresh", None)
         if refresh:
             refresh()
@@ -131,13 +131,13 @@ class ScriptPanel(QGroupBox):
             temporary.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.settings_path)
         except OSError as exc:
-            self.message.setText(f"Einstellungen konnten nicht gespeichert werden: {exc}")
+            self.message.setText(f"Could not save settings: {exc}")
         refresh = getattr(self, "overview_refresh", None)
         if refresh:
             refresh()
 
     def import_script(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Python-Messskript importieren", "", "Python-Messskripte (*.py)")
+        path, _ = QFileDialog.getOpenFileName(self, "Import Python measurement script", "", "Python measurement scripts (*.py)")
         if not path:
             return
         try:
@@ -145,32 +145,32 @@ class ScriptPanel(QGroupBox):
             destination = self.directory / spec.path.name
             if destination.resolve() != spec.path:
                 if destination.exists():
-                    raise FileExistsError("Ein Skript mit diesem Dateinamen ist bereits vorhanden.")
+                    raise FileExistsError("A script with this file name already exists.")
                 with destination.open("xb") as target, spec.path.open("rb") as source:
                     shutil.copyfileobj(source, target)
             self.reload()
-            self.message.setText(f"{spec.name} importiert. Zum Start links auswählen.")
+            self.message.setText(f"{spec.name} imported. Select it in the list to use it.")
         except Exception as exc:
-            QMessageBox.warning(self, "Import fehlgeschlagen", str(exc))
+            QMessageBox.warning(self, "Import failed", str(exc))
 
     def configure(self):
         row = self.table.currentRow()
         if row < 0:
-            self.message.setText("Zuerst eine Skriptzeile anklicken.")
+            self.message.setText("Select a script row first.")
             return
         spec = self.specs[row]
         config = dict(spec.defaults)
         config.update(self.settings.get(spec.path.name, {}).get("config", {}))
         dialog = QDialog(self)
-        dialog.setWindowTitle(f"{spec.name} · Einstellungen")
+        dialog.setWindowTitle(f"{spec.name} · Settings")
         dialog.resize(460, 280)
         layout = QVBoxLayout(dialog)
         form = QFormLayout()
-        labels = {"port": "COM-Anschluss", "baudrate": "Baudrate", "offset_N": "Nullpunktkorrektur [N]",
-                  "dtr": "USB DTR aktiv", "rts": "USB RTS aktiv",
-                  "amplitude_N": "Amplitude [N]", "frequency_Hz": "Signalfrequenz [Hz]",
-                  "no_data_timeout_s": "Start-Zeitlimit ohne Daten [s]",
-                  "stale_timeout_s": "Abbruch bei Datenstillstand [s]"}
+        labels = {"port": "COM-Anschluss", "baudrate": "Baudrate", "offset_N": "Zero offset [N]",
+                  "dtr": "Enable USB DTR", "rts": "Enable USB RTS",
+                  "amplitude_N": "Amplitude [N]", "frequency_Hz": "Signal frequency [Hz]",
+                  "no_data_timeout_s": "Startup timeout without data [s]",
+                  "stale_timeout_s": "Timeout on stalled data [s]"}
         fields = {}
         for key, value in config.items():
             if isinstance(value, bool):
@@ -208,11 +208,11 @@ class ScriptPanel(QGroupBox):
             self.settings.setdefault(spec.path.name, {})["config"] = updated
             self.save()
         except ValueError as exc:
-            QMessageBox.warning(self, "Einstellungen nicht gespeichert", str(exc))
+            QMessageBox.warning(self, "Settings were not saved", str(exc))
 
     def _new_group(self, entries):
         if len(entries) > 8:
-            raise ValueError("Maximal acht Messskripte gleichzeitig auswählen.")
+            raise ValueError("Select up to eight measurement scripts.")
         if self.group:
             self.group.stop()
         self.group = ScriptGroup(entries, self.window.record_frequency_spin.value())
@@ -227,12 +227,12 @@ class ScriptPanel(QGroupBox):
             return
         entries = self.entries()
         if not entries:
-            self.message.setText("Bitte mindestens ein Messskript auswählen.")
+            self.message.setText("Select at least one measurement script.")
             return
         try:
             self._new_group(entries)
             self.testing = True
-            self.message.setText("Verbindungstest läuft (5 s ab Bereitschaft). Es werden keine Messdateien erstellt.")
+            self.message.setText("Testing for five seconds once ready. This test does not create recordings.")
         except Exception as exc:
             self.message.setText(str(exc))
 
@@ -245,7 +245,7 @@ class ScriptPanel(QGroupBox):
         problem = hardware_requirement([spec for spec, _ in entries], self.window.status_store.get().mode)
         if problem:
             self.message.setText(problem)
-            self.window._set_recording_message("Synchronisationsmodus nicht verfügbar", "error")
+            self.window._set_recording_message("Synchronization mode unavailable", "error")
             self.window._external_control.write_status("Fehler", last_error=problem)
             return False
         try:
@@ -253,7 +253,7 @@ class ScriptPanel(QGroupBox):
             self._new_group(entries)
             self.pending = (args, kwargs)
             self.window.recorder._last_error = ""
-            self.message.setText("Kamera und Messskripte werden geprüft. Aufnahme startet nach stabiler Datenübertragung.")
+            self.message.setText("Checking the camera and measurement scripts. Recording starts when data is stable.")
             self.window._refresh_recording_status()
         except Exception as exc:
             self.report_error(str(exc))
@@ -270,7 +270,7 @@ class ScriptPanel(QGroupBox):
         self.testing = False
         if self.group:
             self.group.stop()
-        self.message.setText("Vorbereitung / Verbindungstest beendet.")
+        self.message.setText("Preparation or connection test stopped.")
         self.window._refresh_recording_status()
 
     def poll(self):
@@ -280,7 +280,7 @@ class ScriptPanel(QGroupBox):
         self.import_button.setEnabled(not busy)
         self.config_button.setEnabled(not busy)
         self.test_button.setEnabled(not recording)
-        self.test_button.setText("Test / Vorbereitung stoppen" if self.testing or self.pending else "Verbindung testen")
+        self.test_button.setText("Stop test / preparation" if self.testing or self.pending else "Test connection")
         if not self.group:
             return
         reports = {source.spec.path: source.snapshot() for source in self.group.sources}
@@ -291,10 +291,10 @@ class ScriptPanel(QGroupBox):
                 continue
             state = report["state"]
             if not busy and not report["error"]:
-                state = "Test erfolgreich" if report["samples"] else "Keine Daten"
+                state = "Test passed" if report["samples"] else "Keine Daten"
                 if report["rows"]:
                     state = "Gespeichert"
-            self.table.item(row, 1).setText(state)
+            self.table.item(row, 1).setText(display_source_state(state))
             self.table.item(row, 1).setToolTip(report["error"] or "")
             warning = report["state"].startswith("Datenlücke") or report["state"] == "Keine Daten"
             self.table.item(row, 1).setForeground(QColor("#ff7a7a" if report["error"] else "#edb55e" if warning else "#73d6a0" if report["samples"] else "#edb55e"))
@@ -311,7 +311,7 @@ class ScriptPanel(QGroupBox):
             refresh()
         if self.group.recording and any(r["error"] for r in reports.values()):
             self.window._stop_recording("script_error")
-            self.message.setText("Aufnahme wegen Skriptfehler beendet. Teilmessungen und Fehlerdetails bleiben erhalten.")
+            self.message.setText("A script error stopped recording. Partial data and error details were saved.")
         elif self.group.recording and not recording:
             self.group.stop(tracker_stats=self.window.recorder.stats())
         if not (self.testing or self.pending is not None):
@@ -319,7 +319,7 @@ class ScriptPanel(QGroupBox):
         errors = [r["error"] for r in reports.values() if r["error"]]
         if errors:
             self.cancel()
-            self.report_error("Skriptfehler: " + " | ".join(errors))
+            self.report_error("Script error: " + " | ".join(errors))
             return
         all_ready = all(s.ready.is_set() for s in self.group.sources)
         now = time.monotonic()
@@ -343,42 +343,42 @@ class ScriptPanel(QGroupBox):
                     if tabs is not None:
                         tabs.setCurrentIndex(0)
                     if not self.group.sources:
-                        self.message.setText("Tracker-Aufnahme läuft; Kameradaten werden überwacht.")
+                        self.message.setText("Recording tracker data and monitoring the camera stream.")
                     elif self.group.synchronization == "simulation":
-                        self.message.setText("SIMULATION · gemeinsamer Frame-Takt, getrennte CSV-Dateien.")
+                        self.message.setText("SIMULATION · shared frame timing, separate CSV files.")
                     else:
-                        self.message.setText("SOFTWARE-SYNCHRONISIERUNG · gemeinsame Tracker-Zeit, getrennte CSV-Dateien; Δ wird gespeichert.")
+                        self.message.setText("SOFTWARE SYNC · shared tracker time, separate CSV files. The timing offset is saved.")
                 else:
                     self.group.stop()
                     self.window.recorder._script_group = None
-                    self.message.setText("Aufnahme wurde nicht gestartet; siehe Aufnahmestatus.")
+                    self.message.setText("Recording did not start. Check the recording status.")
                 return
         expired = now - self.test_started >= 10 if self.pending is not None or not all_ready else now - self.ready_at >= 5
         if expired:
             was_pending = self.pending is not None
             self.cancel()
             if was_pending:
-                self.report_error("Aufnahme nicht gestartet: Kamera oder Messskripte liefern noch keinen stabilen Datenstrom.")
+                self.report_error("Recording did not start. The camera or measurement scripts did not deliver stable data.")
                 return
-            self.message.setText("Verbindungstest abgeschlossen." if all(r["samples"] for r in reports.values()) else
-                                 "Keine gültigen Messwerte erhalten. Anschluss und Einstellungen prüfen.")
+            self.message.setText("Connection test complete." if all(r["samples"] for r in reports.values()) else
+                                 "No valid samples received. Check the connection and settings.")
 
     def details(self):
         if self.group is None:
-            QMessageBox.information(self, "Messskript-Status", "Noch kein Verbindungstest oder Skriptlauf vorhanden.")
+            QMessageBox.information(self, "Measurement script status", "No connection test or script run yet.")
             return
         parts = []
         for source in self.group.sources:
             status = source.snapshot()
-            parts.append(f"{status['name']}\nStatus: {status['state']}\nGültige Werte: {status['samples']}\n"
-                         f"Datenrate: {status['rate_hz']:.1f} Hz\nGespeicherte Zeilen: {status['rows']}\n"
-                         f"Fehlende Werte: {status['missing']}\nVerlorene Samples: {status['dropped']}\n"
-                         f"Datei: {status['path'] or 'Keine Aufnahme'}\nFehler: {status['error'] or 'Keiner'}\n"
-                         f"Synchronisationsmodus: {source.spec.sync_mode}\n"
-                         f"Letzte Werte: {status['values'] or 'Keine'}\n{source.traceback}")
+            parts.append(f"{status['name']}\nStatus: {display_source_state(status['state'])}\nValid samples: {status['samples']}\n"
+                         f"Data rate: {status['rate_hz']:.1f} Hz\nSaved rows: {status['rows']}\n"
+                         f"Missing values: {status['missing']}\nLost samples: {status['dropped']}\n"
+                         f"File: {status['path'] or 'No recording'}\nError: {status['error'] or 'None'}\n"
+                         f"Synchronization mode: {source.spec.sync_mode}\n"
+                         f"Latest values: {status['values'] or 'None'}\n{source.traceback}")
         report = "\n\n".join(parts)
         dialog = QDialog(self)
-        dialog.setWindowTitle("Messskript-Status und Fehlerdetails")
+        dialog.setWindowTitle("Measurement script status and errors")
         dialog.resize(650, 430)
         layout = QVBoxLayout(dialog)
         text = QPlainTextEdit(report)
@@ -387,18 +387,15 @@ class ScriptPanel(QGroupBox):
         dialog.exec()
 
     def help(self):
-        QMessageBox.information(self, "Messskripte", (
-            "1. Skripte links auswählen (mehrere möglich).\n"
-            "2. Zeile anklicken und Anschluss über Einstellungen festlegen.\n"
-            "3. Verbindung testen prüft Daten für fünf Sekunden.\n"
-            "4. Aufnahme starten/stoppen steuert alle ausgewählten Quellen.\n\n"
-            "Ohne Trigger wird jeder Sensorwert über seinen seriellen Empfangszeitpunkt dem nächsten "
-            "Kameraframe zugeordnet. Die Spalte sensor_to_tracker_ms zeigt die Abweichung; sensor_reused "
-            "markiert wiederverwendete Werte. Das ist eine Software-Zuordnung und keine physische "
-            "Gleichzeitigkeit.\n\n"
-            "Im Mock-Kameramodus ist ein kompletter Test mit Demo-Skripten möglich. "
-            "Die resultierenden Dateien sind als Simulation gekennzeichnet.\n\n"
-            "Eigene Skripte benötigen die dokumentierte Messschnittstelle. Details und Vorlage stehen in MESSSKRIPTE.md."))
+        QMessageBox.information(self, "Measurement scripts", (
+            "1. Select one or more scripts.\n"
+            "2. Select a row and use Settings to configure its connection.\n"
+            "3. Use Test connection to check five seconds of data.\n"
+            "4. Start recording and Stop recording control all selected sources.\n\n"
+            "Without a trigger, the software pairs sensor values with camera frames using the serial "
+            "arrival time. sensor_to_tracker_ms reports the offset and sensor_reused flags reused samples.\n\n"
+            "Use the mock camera and demo scripts to test the full flow. The files are marked as simulated. "
+            "See MESSSKRIPTE.md for the custom script interface."))
 
     def shutdown(self):
         self.timer.stop()

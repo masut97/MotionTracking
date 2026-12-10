@@ -97,7 +97,7 @@ def test_persistent_timeouts_or_frozen_frame_escalate_to_reconnect(duplicate):
     with pytest.raises(Timeout):
         guarded.read_frame(timeout_ms=1000)
     clock.now += 3
-    with pytest.raises(RuntimeError, match='Verbindung wird neu aufgebaut'):
+    with pytest.raises(RuntimeError, match='Reconnecting'):
         guarded.read_frame(timeout_ms=1000)
 
 

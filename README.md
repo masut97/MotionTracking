@@ -2,7 +2,21 @@
 
 Version **1.0.2**. Der STEP-Importer berücksichtigt die unterschiedlichen
 Baugruppenrichtungen von Fusion und SolidWorks, einschließlich verschachtelter
-Transformationen. Das Einlesen ändert keine gespeicherte Marker-Geometrie.
+Transformationen. Der STEP-Import ändert keine gespeicherte Marker-Geometrie.
+
+Unter **Tools → Marker einlesen und verwalten** kann Motion Tracking einen
+unbekannten Marker direkt aus seinen 3D-Kugelpositionen anlegen. Einen Namen
+eingeben, möglichst die Kugelzahl wählen und den Marker allein und ruhig ins
+Sichtfeld halten. Nach mehreren stabilen Bildern speichert die App eine neue
+lokale Geometrie mit eigener ID. Ihr Ursprung liegt im Schwerpunkt der Kugeln,
+die Achsen entsprechen der Kameraausrichtung beim Einlesen. Für einen definierten
+anatomischen Bezugspunkt oder CAD-Achsen weiterhin die passende Kalibrierung
+oder STEP-Geometrie verwenden. Die Marker-Bibliothek kann eingelernte Marker
+aus dem Tracking entfernen und mit derselben ID und Geometrie wieder einfügen.
+**Hide** blendet nur eine Karte aus; die Kamera erfasst die Instanz weiterhin.
+Bei nahezu identischen Kugelanordnungen warnt die Bibliothek und lässt nur eine
+solche Geometrie neu aktivieren. Für zwei getrennt identifizierbare Marker sind
+unterschiedliche Kugelanordnungen nötig.
 Details: [STEP-Import](docs/STEP_IMPORT.md).
 
 Installationen liegen unter einem gemeinsamen

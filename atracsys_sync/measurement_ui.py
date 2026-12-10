@@ -12,10 +12,9 @@ class MeasurementRateController(QObject):
         self.window, self.reader = window, None
         self.samples = deque(maxlen=7)
         bar = window.findChild(QWidget, 'recordingBar')
-        self.label = QLabel('Messdatenrate: —', bar)
+        self.label = QLabel('Measurement rate: —', bar)
         self.label.setObjectName('measurementStreamRate')
-        self.label.setWordWrap(True)
-        bar.layout().addWidget(self.label)
+        window.recording_detail_row.addWidget(self.label)
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self.poll)
@@ -27,7 +26,7 @@ class MeasurementRateController(QObject):
         if reader is not self.reader:
             self.reader = reader
             self.samples.clear()
-        text = 'Messdatenrate: —'
+        text = 'Measurement rate: —'
         if reader is not None:
             try:
                 header = reader.header()
@@ -40,14 +39,13 @@ class MeasurementRateController(QObject):
                     if len(self.samples)>1:
                         first, count = self.samples[0]
                         rate = (sequence-count)/(now-first)
-                        text = f'Messdaten: {rate:.1f} Hz (Posen + Kugeln)'
+                        text = f'Measurement: {rate:.1f} Hz'
                 else:
                     self.samples.clear()
             except (OSError, ValueError):
                 self.samples.clear()
         stats = self.window.recorder.stats()
         if stats.state == 'Aufnahme':
-            text += f'  ·  Gespeichert: {stats.frame_rate_hz:.1f} Hz / Soll {self.window.record_frequency_spin.value()} Hz'
-        else:
-            text += f'  ·  Aufnahmevorgabe: {self.window.record_frequency_spin.value()} Hz'
+            text += f'  ·  Saved: {stats.frame_rate_hz:.1f} Hz / target {self.window.record_frequency_spin.value()} Hz'
         self.label.setText(text)
+        self.label.setToolTip('Native measurement stream: poses and fiducials.')
